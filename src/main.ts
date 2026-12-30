@@ -1,19 +1,19 @@
 import * as THREE from 'three';
-import { BLOCKS, createBlockMaterials, HOTBAR_BLOCKS, type BlockId } from './blocks.ts';
+import { BLOCKS, createBlockMaterials, type BlockId } from './blocks.ts';
+import { blockIdFromItem, canMineOre, itemDrop, itemLabel, PlayerProgress, RECIPES, type ItemId } from './gameplay.ts';
+import { WorldStorage, type SavedWorld } from './storage.ts';
+import { Wildlife } from './creatures.ts';
 import { VoxelWorld } from './world.ts';
 import './style.css';
 
-const SAVE_KEY = 'blockworld.save.v1';
 const SENSITIVITY_KEY = 'blockworld.mouse-sensitivity.v1';
 const PLAYER_RADIUS = 0.31;
 const PLAYER_HEIGHT = 1.8;
 const EYE_HEIGHT = 1.62;
 const REACH = 6;
 
-type GameState = 'title' | 'loading' | 'playing' | 'paused';
+type GameState = 'title' | 'loading' | 'playing' | 'paused' | 'inventory';
 
-interface SavedPlayer { x: number; y: number; z: number; yaw: number; pitch: number }
-interface SavedWorld { version: 1; seed: string; player: SavedPlayer; edits: Record<string, Record<string, number>> }
 interface TargetBlock { x: number; y: number; z: number; placeX: number; placeY: number; placeZ: number; id: BlockId }
 
 function element<T extends HTMLElement>(id: string): T {
@@ -34,7 +34,9 @@ const hotbar = element<HTMLElement>('hotbar');
 const toast = element<HTMLElement>('toast');
 const seedInput = element<HTMLInputElement>('seed-input');
 const createButton = element<HTMLButtonElement>('create-world-button');
-const continueButton = element<HTMLButtonElement>('continue-button');
+const worldList = element<HTMLElement>('world-list');
+const worldCount = element<HTMLElement>('world-count');
+const importWorldInput = element<HTMLInputElement>('import-world-input');
 const saveNotice = element<HTMLElement>('save-notice');
 const coordinateLabel = element<HTMLElement>('coordinate-label');
 const worldSeedLabel = element<HTMLElement>('world-seed-label');
@@ -42,6 +44,11 @@ const clockLabel = element<HTMLElement>('clock-label');
 const sensitivityInput = element<HTMLInputElement>('sensitivity-input');
 const sensitivityValue = element<HTMLElement>('sensitivity-value');
 const pauseSaveStatus = element<HTMLElement>('pause-save-status');
+const inventoryScreen = element<HTMLElement>('inventory-screen');
+const inventoryItems = element<HTMLElement>('inventory-items');
+const recipeList = element<HTMLElement>('recipe-list');
+const survivalStatus = element<HTMLElement>('survival-status');
+const modeLabel = element<HTMLElement>('mode-label');
 
 let renderer: THREE.WebGLRenderer;
 let scene: THREE.Scene;
@@ -49,6 +56,10 @@ let camera: THREE.PerspectiveCamera;
 let world: VoxelWorld | null = null;
 let blockMaterials: THREE.MeshLambertMaterial[] = [];
 let player: PlayerController | null = null;
+let progress: PlayerProgress | null = null;
+let worldStorage: WorldStorage | null = null;
+let wildlife: Wildlife | null = null;
+let currentWorldId: string | null = null;
 let state: GameState = 'title';
 let selectedHotbarIndex = 0;
 let currentTarget: TargetBlock | null = null;
@@ -79,10 +90,11 @@ class PlayerController {
   yaw: number;
   pitch: number;
   grounded = false;
+  private pendingFallDamage = 0;
   private readonly camera: THREE.PerspectiveCamera;
   private readonly voxelWorld: VoxelWorld;
 
-  constructor(camera: THREE.PerspectiveCamera, voxelWorld: VoxelWorld, saved?: SavedPlayer) {
+  constructor(camera: THREE.PerspectiveCamera, voxelWorld: VoxelWorld, saved?: SavedWorld['player']) {
     this.camera = camera;
     this.voxelWorld = voxelWorld;
     this.position = new THREE.Vector3(saved?.x ?? 8.5, saved?.y ?? 20, saved?.z ?? 8.5);
@@ -122,13 +134,22 @@ class PlayerController {
     this.syncCamera();
   }
 
+  consumeFallDamage(): number {
+    const damage = this.pendingFallDamage;
+    this.pendingFallDamage = 0;
+    return damage;
+  }
+
   private moveAxis(axis: 'x' | 'y' | 'z', amount: number): void {
     if (amount === 0) return;
     const previous = this.position[axis];
     this.position[axis] += amount;
     if (!this.voxelWorld.collides(this.position, PLAYER_RADIUS, PLAYER_HEIGHT)) return;
     this.position[axis] = previous;
-    if (axis === 'y' && amount < 0) this.grounded = true;
+    if (axis === 'y' && amount < 0) {
+      this.grounded = true;
+      if (this.velocity.y < -13) this.pendingFallDamage = Math.max(this.pendingFallDamage, Math.floor((-this.velocity.y - 13) / 3));
+    }
     this.velocity[axis] = 0;
   }
 
@@ -164,47 +185,57 @@ function randomSeed(): string {
   return values[0].toString(36).toUpperCase();
 }
 
-function readSavedWorld(): SavedWorld | null {
-  let raw: string | null;
-  try {
-    raw = localStorage.getItem(SAVE_KEY);
-  } catch (error) {
-    showToast('无法访问本地存档，请检查浏览器存储权限。');
-    console.error('读取本地存档失败。', error);
-    return null;
-  }
-  if (!raw) return null;
-  try {
-    const data: unknown = JSON.parse(raw);
-    if (typeof data !== 'object' || data === null) throw new Error('存档内容不是有效对象。');
-    const candidate = data as Partial<SavedWorld>;
-    if (candidate.version !== 1 || typeof candidate.seed !== 'string' || typeof candidate.player !== 'object' || candidate.player === null || typeof candidate.edits !== 'object' || candidate.edits === null) {
-      throw new Error('存档版本或字段不受支持。');
-    }
-    const position = candidate.player as SavedPlayer;
-    if (![position.x, position.y, position.z, position.yaw, position.pitch].every(Number.isFinite)) throw new Error('存档中的玩家位置无效。');
-    return candidate as SavedWorld;
-  } catch (error) {
-    const message = error instanceof Error ? error.message : '未知存档错误';
-    saveNotice.textContent = `本地存档无法读取：${message}`;
-    saveNotice.hidden = false;
-    continueButton.hidden = true;
-    console.error('本地存档解析失败。', error);
-    return null;
-  }
+function getWorldStorage(): WorldStorage {
+  if (!worldStorage) worldStorage = new WorldStorage(window.localStorage);
+  return worldStorage;
 }
 
 function refreshTitleSaveState(): void {
-  const saved = readSavedWorld();
-  if (saved) {
-    continueButton.hidden = false;
-    saveNotice.textContent = '创建新世界会替换当前本地自动存档。';
-    saveNotice.hidden = false;
-  } else if (saveNotice.textContent.startsWith('本地存档无法读取')) {
-    continueButton.hidden = true;
-  } else {
-    continueButton.hidden = true;
+  try {
+    const worlds = getWorldStorage().list();
+    worldList.replaceChildren();
+    worldCount.textContent = `${worlds.length} 个存档`;
     saveNotice.hidden = true;
+    if (worlds.length === 0) {
+      const empty = document.createElement('p');
+      empty.className = 'empty-world-list';
+      empty.textContent = '还没有存档。创建第一个世界开始探索。';
+      worldList.append(empty);
+      return;
+    }
+    for (const world of worlds) {
+      const card = document.createElement('article');
+      card.className = 'world-entry';
+      const open = document.createElement('button');
+      open.className = 'world-open';
+      open.type = 'button';
+      open.dataset.worldAction = 'load';
+      open.dataset.worldId = world.id;
+      const name = document.createElement('b');
+      name.textContent = world.name;
+      const detail = document.createElement('small');
+      detail.textContent = `种子 ${world.seed} · ${new Date(world.updatedAt).toLocaleDateString('zh-CN')}`;
+      open.append(name, detail);
+      const actions = document.createElement('div');
+      actions.className = 'world-actions';
+      for (const [action, label] of [['rename', '改名'], ['export', '导出'], ['delete', '删除']] as const) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.dataset.worldAction = action;
+        button.dataset.worldId = world.id;
+        button.textContent = label;
+        button.setAttribute('aria-label', `${label} ${world.name}`);
+        actions.append(button);
+      }
+      card.append(open, actions);
+      worldList.append(card);
+    }
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '未知存档错误';
+    saveNotice.textContent = `读取世界存档失败：${message}`;
+    saveNotice.hidden = false;
+    worldList.replaceChildren();
+    console.error('读取世界存档列表失败。', error);
   }
 }
 
@@ -237,7 +268,6 @@ function initializeGraphics(): boolean {
   } catch (error) {
     console.error('初始化 3D 渲染器失败。', error);
     createButton.disabled = true;
-    continueButton.disabled = true;
     saveNotice.textContent = '当前浏览器无法启动 3D 图形，请启用 WebGL 后重试。';
     saveNotice.hidden = false;
     return false;
@@ -258,24 +288,42 @@ function resizeRenderer(): void {
   renderer.setSize(window.innerWidth, window.innerHeight);
 }
 
+function itemName(item: ItemId | null): string {
+  if (!item) return '空槽';
+  const block = blockIdFromItem(item);
+  return block ? BLOCKS[block].name : itemLabel(item);
+}
+
+function itemColor(item: ItemId | null): string {
+  const block = blockIdFromItem(item);
+  if (block) return BLOCKS[block].color;
+  if (item?.includes('pickaxe')) return '#c7c9bd';
+  if (item?.includes('axe')) return '#b88762';
+  if (item === 'berry' || item === 'berry-tart') return '#d77667';
+  return '#c7d495';
+}
+
 function buildHotbar(): void {
   hotbar.replaceChildren();
-  HOTBAR_BLOCKS.forEach((id, index) => {
+  for (let index = 0; index < 9; index++) {
+    const item = progress?.selectedItem(index) ?? null;
+    const count = item && progress?.mode === 'survival' ? progress.count(item) : 0;
     const slot = document.createElement('div');
     slot.className = 'hotbar-slot';
-    slot.title = `${index + 1} · ${BLOCKS[id].name}`;
-    slot.innerHTML = `<span class="slot-key">${index + 1}</span><span class="block-swatch" style="--block-color:${BLOCKS[id].color}"><i></i></span><span class="slot-name">${BLOCKS[id].name}</span>`;
+    slot.title = `${index + 1} · ${itemName(item)}${count ? ` ×${count}` : ''}`;
+    slot.innerHTML = `<span class="slot-key">${index + 1}</span><span class="block-swatch${item && !blockIdFromItem(item) ? ' item-swatch' : ''}" style="--block-color:${itemColor(item)}"><i></i></span><span class="slot-name">${itemName(item)}</span>${count ? `<span class="slot-count">${count}</span>` : ''}`;
     hotbar.append(slot);
-  });
+  }
   updateHotbarSelection();
 }
 
 function updateHotbarSelection(): void {
   hotbar.querySelectorAll<HTMLElement>('.hotbar-slot').forEach((slot, index) => slot.classList.toggle('selected', index === selectedHotbarIndex));
+  element<HTMLElement>('selected-slot-label').textContent = String(selectedHotbarIndex + 1);
 }
 
 function selectHotbar(index: number): void {
-  selectedHotbarIndex = (index + HOTBAR_BLOCKS.length) % HOTBAR_BLOCKS.length;
+  selectedHotbarIndex = (index + 9) % 9;
   updateHotbarSelection();
 }
 
@@ -295,8 +343,53 @@ function requestPointerLock(): void {
   }
 }
 
-function startWorld(seed: string, saved?: SavedWorld): void {
+function updateSurvivalHud(): void {
+  if (!progress) return;
+  survivalStatus.hidden = progress.mode !== 'survival';
+  element<HTMLElement>('health-fill').style.width = `${progress.health / 20 * 100}%`;
+  element<HTMLElement>('hunger-fill').style.width = `${progress.hunger / 20 * 100}%`;
+  element<HTMLElement>('health-value').textContent = String(progress.health);
+  element<HTMLElement>('hunger-value').textContent = String(Math.ceil(progress.hunger));
+}
+
+function renderInventory(): void {
+  if (!progress) return;
+  const currentProgress = progress;
+  const entries = Object.entries(currentProgress.inventory) as Array<[ItemId, number]>;
+  inventoryItems.innerHTML = entries.length
+    ? entries.map(([item, count]) => `<button class="inventory-item" type="button" data-item="${item}"><span class="inventory-item-swatch" style="--block-color:${itemColor(item)}"></span><span>${itemName(item)}</span><b>×${count}</b></button>`).join('')
+    : '<p class="empty-inventory">背包还是空的，去采集一些材料吧。</p>';
+  recipeList.innerHTML = RECIPES.map((recipe) => {
+    const ingredients = Object.entries(recipe.ingredients).map(([item, count]) => `${itemName(item as ItemId)} ×${count}`).join('　');
+    const canCraft = currentProgress.mode === 'survival' && currentProgress.canCraft(recipe);
+    return `<button class="recipe-card" type="button" data-recipe="${recipe.id}" ${canCraft ? '' : 'disabled'}><span class="recipe-title">${recipe.name}</span><span class="recipe-description">${recipe.description}</span><span class="recipe-ingredients">${ingredients}</span><span class="recipe-output">获得 ${recipe.amount} × ${itemName(recipe.output)}</span></button>`;
+  }).join('');
+  element<HTMLElement>('inventory-mode-note').textContent = currentProgress.mode === 'survival'
+    ? '点击物品可放入当前快捷栏位置。按 E 或 Esc 返回世界。'
+    : '创造模式可自由使用方块；背包与合成仅在生存模式中启用。按 E 或 Esc 返回世界。';
+  updateHotbarSelection();
+}
+
+function openInventory(): void {
+  if (state !== 'playing') return;
+  state = 'inventory';
+  currentTarget = null;
+  selectionOutline.visible = false;
+  inventoryScreen.hidden = false;
+  renderInventory();
+  if (document.pointerLockElement === canvas) document.exitPointerLock();
+}
+
+function closeInventory(): void {
+  if (state !== 'inventory') return;
+  state = 'playing';
+  inventoryScreen.hidden = true;
+  requestPointerLock();
+}
+
+function startWorld(seed: string, saved?: SavedWorld, worldId?: string): void {
   if (state === 'loading') return;
+  currentWorldId = worldId ?? null;
   state = 'loading';
   loadingScreen.hidden = false;
   setMenuVisibility('none');
@@ -304,22 +397,29 @@ function startWorld(seed: string, saved?: SavedWorld): void {
   requestPointerLock();
   window.setTimeout(() => {
     try {
+      wildlife?.dispose();
+      wildlife = null;
       world?.dispose();
       world = new VoxelWorld(scene, blockMaterials, seed, saved?.edits);
       const spawn = saved ? new THREE.Vector3(saved.player.x, saved.player.y, saved.player.z) : new THREE.Vector3(8.5, 20, 8.5);
       world.loadAround(spawn);
       if (!saved) spawn.y = world.topSolidY(Math.floor(spawn.x), Math.floor(spawn.z)) + 1;
       player = new PlayerController(camera, world, saved?.player);
+      const selectedMode = document.querySelector<HTMLInputElement>('input[name="game-mode"]:checked')?.value;
+      progress = new PlayerProgress(saved?.mode ?? (selectedMode === 'survival' ? 'survival' : 'creative'), saved?.progress);
       if (world.collides(player.position, PLAYER_RADIUS, PLAYER_HEIGHT)) {
         if (saved) showToast('存档位置被方块阻挡，已将你放回安全地面。');
         player.position.y = world.topSolidY(Math.floor(player.position.x), Math.floor(player.position.z)) + 1;
         player.velocity.set(0, 0, 0);
       }
       world.loadAround(player.position);
+      wildlife = new Wildlife(scene, world);
       lastChunk = '';
       lastHudUpdate = 0;
       elapsed = 0;
       worldSeedLabel.textContent = `种子 ${seed}`;
+      modeLabel.textContent = progress.mode === 'survival' ? '生存模式' : '创造模式';
+      updateSurvivalHud();
       coordinateLabel.textContent = `X ${Math.floor(player.position.x)} · Y ${Math.floor(player.position.y)} · Z ${Math.floor(player.position.z)}`;
       buildHotbar();
       hud.hidden = false;
@@ -329,6 +429,7 @@ function startWorld(seed: string, saved?: SavedWorld): void {
       loadingScreen.hidden = true;
       setMenuVisibility('none');
       selectionOutline.visible = false;
+      saveGame(false);
       if (saved) showToast('世界已恢复，祝你探索愉快。');
     } catch (error) {
       state = 'title';
@@ -344,13 +445,17 @@ function startWorld(seed: string, saved?: SavedWorld): void {
 function saveGame(notify = false): boolean {
   if (!world || !player) return false;
   const data: SavedWorld = {
-    version: 1,
+    version: 2,
     seed: world.seed,
+    mode: progress?.mode ?? 'creative',
+    progress: progress?.toJSON(),
     player: { x: player.position.x, y: player.position.y, z: player.position.z, yaw: player.yaw, pitch: player.pitch },
     edits: world.serializeEdits(),
   };
   try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify(data));
+    const storage = getWorldStorage();
+    if (currentWorldId) storage.save(currentWorldId, data);
+    else currentWorldId = storage.create(`世界 ${world.seed}`, data);
     pauseSaveStatus.textContent = `已保存 · ${new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit' })}`;
     if (notify) showToast('世界已保存到此设备。');
     return true;
@@ -381,9 +486,13 @@ function resumeGame(): void {
 
 function returnToTitle(): void {
   saveGame(false);
+  wildlife?.dispose();
+  wildlife = null;
   world?.dispose();
   world = null;
   player = null;
+  progress = null;
+  inventoryScreen.hidden = true;
   state = 'title';
   selectionOutline.visible = false;
   hud.hidden = true;
@@ -444,11 +553,30 @@ function placementOverlapsPlayer(x: number, y: number, z: number): boolean {
 }
 
 function interact(button: number): void {
-  if (!world || !player || !currentTarget) return;
+  if (!world || !player || !progress || !currentTarget) return;
   if (button === 0) {
     if (currentTarget.y <= 0) { showToast('基岩不可破坏。'); return; }
-    world.setBlock(currentTarget.x, currentTarget.y, currentTarget.z, 0);
-    saveGame(false);
+    const selected = progress.selectedItem(selectedHotbarIndex);
+    if (progress.mode === 'survival' && !canMineOre(currentTarget.id, selected)) {
+      showToast(currentTarget.id === 11 ? '赤铜矿需要石镐采集。' : '煤晶矿需要木镐或更好的工具。');
+      return;
+    }
+    const drop = itemDrop(currentTarget.id);
+    if (progress.mode === 'survival' && drop && progress.count(drop.item) + drop.amount > 64) {
+      showToast(`${itemName(drop.item)}已达到堆叠上限。`);
+      return;
+    }
+    if (world.setBlock(currentTarget.x, currentTarget.y, currentTarget.z, 0)) {
+      if (progress.mode === 'survival' && drop) progress.add(drop.item, drop.amount);
+      const usesPickaxe = selected?.includes('pickaxe') && [3, 10, 11].includes(currentTarget.id);
+      const usesAxe = selected?.includes('axe') && [5, 6].includes(currentTarget.id);
+      if (progress.mode === 'survival' && selected?.startsWith('tool:') && (usesPickaxe || usesAxe)) {
+        if (!progress.useTool(selected)) showToast(`${itemName(selected)}已损坏。`);
+      }
+      buildHotbar();
+      updateSurvivalHud();
+      saveGame(false);
+    }
     return;
   }
   if (button !== 2) return;
@@ -456,7 +584,15 @@ function interact(button: number): void {
   const occupied = world.getBlock(placeX, placeY, placeZ);
   if (occupied !== 0 && occupied !== 9) { showToast('这个位置已经被占用了。'); return; }
   if (placementOverlapsPlayer(placeX, placeY, placeZ)) { showToast('不能把方块放在自己身体里。'); return; }
-  if (world.setBlock(placeX, placeY, placeZ, HOTBAR_BLOCKS[selectedHotbarIndex])) saveGame(false);
+  const item = progress.selectedItem(selectedHotbarIndex);
+  const block = blockIdFromItem(item);
+  if (block === null) { showToast('当前快捷栏位置没有可放置的方块。'); return; }
+  if (progress.mode === 'survival' && (!item || progress.count(item) < 1)) { showToast('背包中没有这个方块。'); return; }
+  if (world.setBlock(placeX, placeY, placeZ, block)) {
+    if (progress.mode === 'survival' && item) progress.remove(item, 1);
+    buildHotbar();
+    saveGame(false);
+  }
 }
 
 function updateDaylight(time: number): void {
@@ -483,12 +619,28 @@ function animate(now: number): void {
   if (state === 'playing' && player && world) {
     elapsed += delta;
     player.update(delta);
+    const fallDamage = player.consumeFallDamage();
+    const diedFromFall = progress?.damage(fallDamage) ?? false;
+    const diedFromHunger = progress?.updateNeeds(delta, Math.hypot(player.velocity.x, player.velocity.z) > 0.4) ?? false;
+    if (fallDamage > 0 && progress?.mode === 'survival' && !diedFromFall) showToast(`坠落受伤：-${fallDamage} 生命。`);
+    if ((diedFromFall || diedFromHunger) && progress && world) {
+      progress.respawn();
+      player.position.set(8.5, world.topSolidY(8, 8) + 1, 8.5);
+      player.velocity.set(0, 0, 0);
+      player.grounded = false;
+      world.loadAround(player.position);
+      buildHotbar();
+      showToast('你倒下了，已返回出生点并失去一半物资。');
+      saveGame(false);
+    }
     const chunk = `${Math.floor(player.position.x / 16)},${Math.floor(player.position.z / 16)}`;
     if (chunk !== lastChunk) { lastChunk = chunk; world.loadAround(player.position); }
+    wildlife?.update(player.position, delta, elapsed);
     updateTarget();
     updateDaylight(elapsed);
     if (now - lastHudUpdate > 180) {
       coordinateLabel.textContent = `X ${Math.floor(player.position.x)} · Y ${Math.floor(player.position.y)} · Z ${Math.floor(player.position.z)}`;
+      updateSurvivalHud();
       lastHudUpdate = now;
     }
     if (Math.floor(elapsed) !== Math.floor(elapsed - delta) && Math.floor(elapsed) % 18 === 0) saveGame(false);
@@ -501,20 +653,86 @@ function animate(now: number): void {
 
 function attachEvents(): void {
   createButton.addEventListener('click', () => {
-    const existing = readSavedWorld();
-    if (existing && !window.confirm('创建新世界会替换当前本地自动存档，确定继续吗？')) return;
     const seed = seedInput.value.trim() || randomSeed();
     seedInput.value = seed;
     startWorld(seed);
   });
-  continueButton.addEventListener('click', () => {
-    const saved = readSavedWorld();
-    if (saved) startWorld(saved.seed, saved);
+  worldList.addEventListener('click', (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-world-action]');
+    const id = button?.dataset.worldId;
+    const action = button?.dataset.worldAction;
+    if (!id || !action) return;
+    try {
+      const storage = getWorldStorage();
+      if (action === 'load') {
+        const saved = storage.load(id);
+        startWorld(saved.seed, saved, id);
+      } else if (action === 'rename') {
+        const existing = storage.list().find((entry) => entry.id === id);
+        const name = window.prompt('输入新的世界名称（最多 36 个字符）', existing?.name ?? '');
+        if (name !== null) { storage.rename(id, name); refreshTitleSaveState(); }
+      } else if (action === 'delete') {
+        const existing = storage.list().find((entry) => entry.id === id);
+        if (window.confirm(`确定删除“${existing?.name ?? '这个世界'}”吗？此操作无法撤销。`)) {
+          storage.delete(id);
+          if (currentWorldId === id) currentWorldId = null;
+          refreshTitleSaveState();
+        }
+      } else if (action === 'export') {
+        const file = new Blob([storage.exportJSON(id)], { type: 'application/json' });
+        const url = URL.createObjectURL(file);
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = `${storage.list().find((entry) => entry.id === id)?.name ?? 'BlockWorld'}.json`;
+        link.click();
+        URL.revokeObjectURL(url);
+      }
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '未知存档错误';
+      showToast(`世界管理失败：${message}`);
+      console.error('世界管理操作失败。', error);
+    }
+  });
+  element<HTMLButtonElement>('import-world-button').addEventListener('click', () => importWorldInput.click());
+  importWorldInput.addEventListener('change', async () => {
+    const file = importWorldInput.files?.[0];
+    if (!file) return;
+    try {
+      getWorldStorage().importJSON(await file.text());
+      refreshTitleSaveState();
+      showToast('世界存档已导入。');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '未知存档错误';
+      showToast(`导入失败：${message}`);
+      console.error('导入世界存档失败。', error);
+    } finally {
+      importWorldInput.value = '';
+    }
   });
   element<HTMLButtonElement>('random-seed-button').addEventListener('click', () => { seedInput.value = randomSeed(); });
   element<HTMLButtonElement>('resume-button').addEventListener('click', resumeGame);
   element<HTMLButtonElement>('pause-button').addEventListener('click', enterPause);
   element<HTMLButtonElement>('save-button').addEventListener('click', () => saveGame(true));
+  element<HTMLButtonElement>('close-inventory-button').addEventListener('click', closeInventory);
+  inventoryItems.addEventListener('click', (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-item]');
+    const item = button?.dataset.item;
+    if (!progress || !item) return;
+    progress.assignHotbar(selectedHotbarIndex, item as ItemId);
+    buildHotbar();
+    renderInventory();
+    showToast(`${itemName(item as ItemId)}已放入快捷栏 ${selectedHotbarIndex + 1}。`);
+  });
+  recipeList.addEventListener('click', (event) => {
+    const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-recipe]');
+    const recipeId = button?.dataset.recipe;
+    const crafted = recipeId ? progress?.craft(recipeId) : null;
+    if (!crafted) { showToast('材料不足，无法合成。'); return; }
+    buildHotbar();
+    renderInventory();
+    updateSurvivalHud();
+    showToast(`合成完成：${crafted.name}`);
+  });
   element<HTMLButtonElement>('pause-save-button').addEventListener('click', returnToTitle);
   sensitivityInput.addEventListener('input', () => {
     sensitivity = Number(sensitivityInput.value);
@@ -568,10 +786,23 @@ function attachEvents(): void {
   });
   document.addEventListener('keydown', (event) => {
     if (event.code === 'Escape') {
-      if (state === 'playing' && document.pointerLockElement !== canvas) enterPause();
+      if (state === 'inventory') closeInventory();
+      else if (state === 'playing' && document.pointerLockElement !== canvas) enterPause();
       return;
     }
+    if (state === 'inventory' && event.code === 'KeyE') { closeInventory(); return; }
     if (state !== 'playing') return;
+    if (event.code === 'KeyE') { event.preventDefault(); openInventory(); return; }
+    if (event.code === 'KeyF') {
+      if (!progress || progress.hunger >= 20) { showToast('当前不需要进食。'); return; }
+      const restored = progress.eatSelected(selectedHotbarIndex);
+      if (restored > 0) {
+        buildHotbar();
+        updateSurvivalHud();
+        showToast(`恢复 ${restored} 点饱食度。`);
+      } else showToast('当前手持物品不能食用。');
+      return;
+    }
     if (event.code === 'Space') { event.preventDefault(); if (!event.repeat) player?.jump(); }
     if (/^Digit[1-9]$/.test(event.code)) selectHotbar(Number(event.code.slice(-1)) - 1);
     keys.add(event.code);
@@ -582,6 +813,12 @@ function attachEvents(): void {
     if (state === 'playing') selectHotbar(selectedHotbarIndex + (event.deltaY > 0 ? 1 : -1));
   }, { passive: true });
   document.addEventListener('visibilitychange', () => {
+    if (document.hidden && state === 'inventory') {
+      inventoryScreen.hidden = true;
+      state = 'paused';
+      pauseScreen.hidden = false;
+      saveGame(false);
+    }
     if (document.hidden && state === 'playing') {
       saveGame(false);
       if (document.pointerLockElement === canvas) document.exitPointerLock();

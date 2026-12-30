@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { VoxelWorld } from '../src/world.ts';
 
 function createWorld(seed: string, edits?: Record<string, Record<string, number>>): VoxelWorld {
-  const materials = Array.from({ length: 11 }, () => new THREE.MeshLambertMaterial());
+  const materials = Array.from({ length: 14 }, () => new THREE.MeshLambertMaterial());
   return new VoxelWorld(new THREE.Scene(), materials, seed, edits, 0);
 }
 
@@ -62,4 +62,30 @@ test('negative world coordinates map to the correct chunk', () => {
 test('invalid saved block IDs are rejected', () => {
   const invalid: Record<string, Record<string, number>> = { '0,0': { '1,4,1': 42 } };
   assert.throws(() => createWorld('invalid-save', invalid), /无法识别的方块修改/);
+});
+test('biome, cave, and ore generation remains deterministic', () => {
+  const world = createWorld('orchard-42');
+  try {
+    world.loadAround(new THREE.Vector3(8, 0, 8));
+    let coal = 0;
+    let copper = 0;
+    let caveAir = 0;
+    for (let x = 0; x < 16; x += 1) {
+      for (let z = 0; z < 16; z += 1) {
+        const top = world.topSolidY(x, z);
+        for (let y = 3; y < top - 2; y += 1) {
+          const block = world.getBlock(x, y, z);
+          if (block === 10) coal += 1;
+          if (block === 11) copper += 1;
+          if (block === 0) caveAir += 1;
+        }
+      }
+    }
+    assert.ok(coal > 0);
+    assert.ok(copper > 0);
+    assert.ok(caveAir > 0);
+    assert.ok(['青岚草原', '赤岩沙丘'].includes(world.biomeAt(8, 8)));
+  } finally {
+    world.dispose();
+  }
 });

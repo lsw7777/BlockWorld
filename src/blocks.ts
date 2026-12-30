@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export type BlockId = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;
+export type BlockId = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12;
 
 export interface BlockDefinition {
   id: BlockId;
@@ -21,6 +21,9 @@ export const BLOCKS: Record<BlockId, BlockDefinition> = {
   7: { id: 7, name: '赤陶砖', color: '#bc6c52', solid: true, material: 8 },
   8: { id: 8, name: '淡青玻璃', color: '#9edee0', solid: true, material: 9 },
   9: { id: 9, name: '清澈水体', color: '#559fd5', solid: false, material: 10 },
+  10: { id: 10, name: '煤晶矿石', color: '#6f716e', solid: true, material: 11 },
+  11: { id: 11, name: '赤铜矿石', color: '#bb7959', solid: true, material: 12 },
+  12: { id: 12, name: '萤石灯', color: '#eacb72', solid: true, material: 13 },
 };
 
 export const HOTBAR_BLOCKS: BlockId[] = [1, 2, 3, 4, 5, 6, 7, 8, 9];
@@ -44,6 +47,9 @@ const TEXTURE_STYLES: TextureStyle[] = [
   { key: 'brick', base: '#ba6d52', shade: '#99513e', accent: '#d18a67' },
   { key: 'glass', base: '#a4dfe0', shade: '#6db9c2', accent: '#e1ffff' },
   { key: 'water', base: '#559fd5', shade: '#4388c1', accent: '#8dd0e5' },
+  { key: 'coal-ore', base: '#747875', shade: '#383d3b', accent: '#252a29' },
+  { key: 'copper-ore', base: '#8b7770', shade: '#b76f50', accent: '#d49a6d' },
+  { key: 'lantern', base: '#dfbd68', shade: '#ac773d', accent: '#fff0ad' },
 ];
 
 function makeTexture(style: TextureStyle, index: number): THREE.CanvasTexture {
@@ -125,6 +131,8 @@ export function createBlockMaterials(): THREE.MeshLambertMaterial[] {
       transparent,
       opacity: style.key === 'water' ? 0.76 : style.key === 'glass' ? 0.48 : 1,
       depthWrite: style.key !== 'water',
+      emissive: style.key === 'lantern' ? '#e5aa3d' : '#000000',
+      emissiveIntensity: style.key === 'lantern' ? 0.45 : 0,
       side: THREE.DoubleSide,
     });
   });

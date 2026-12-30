@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { BLOCKS, isTransparentBlock, materialForFace, type BlockId } from './blocks.ts';
 
 export const CHUNK_SIZE = 16;
-export const WORLD_HEIGHT = 40;
+export const WORLD_HEIGHT = 48;
 const SEA_LEVEL = 12;
 
 type ChunkEdits = Record<string, BlockId>;
@@ -78,11 +78,43 @@ function valueNoise(x: number, z: number, scale: number, seed: number): number {
   return top + (bottom - top) * tz;
 }
 
+function hash3(x: number, y: number, z: number, seed: number): number {
+  const mixed = Math.imul(y ^ seed, 0x27d4eb2d);
+  return hash2(x ^ mixed, z + Math.imul(y, 31), seed + mixed);
+}
+
+function valueNoise3(x: number, y: number, z: number, scale: number, seed: number): number {
+  const gx = Math.floor(x / scale);
+  const gy = Math.floor(y / scale);
+  const gz = Math.floor(z / scale);
+  const tx = smooth((x - gx * scale) / scale);
+  const ty = smooth((y - gy * scale) / scale);
+  const tz = smooth((z - gz * scale) / scale);
+  const values = [
+    hash3(gx, gy, gz, seed), hash3(gx + 1, gy, gz, seed),
+    hash3(gx, gy + 1, gz, seed), hash3(gx + 1, gy + 1, gz, seed),
+    hash3(gx, gy, gz + 1, seed), hash3(gx + 1, gy, gz + 1, seed),
+    hash3(gx, gy + 1, gz + 1, seed), hash3(gx + 1, gy + 1, gz + 1, seed),
+  ];
+  const x00 = values[0] + (values[1] - values[0]) * tx;
+  const x10 = values[2] + (values[3] - values[2]) * tx;
+  const x01 = values[4] + (values[5] - values[4]) * tx;
+  const x11 = values[6] + (values[7] - values[6]) * tx;
+  const y0 = x00 + (x10 - x00) * ty;
+  const y1 = x01 + (x11 - x01) * ty;
+  return y0 + (y1 - y0) * tz;
+}
+
+function isDesert(x: number, z: number, seed: number): boolean {
+  return valueNoise(x, z, 128, seed + 7013) > 0.67;
+}
+
 function terrainHeight(x: number, z: number, seed: number): number {
   const broad = (valueNoise(x, z, 46, seed) - 0.5) * 17;
   const hills = (valueNoise(x, z, 19, seed + 91) - 0.5) * 8;
   const detail = (valueNoise(x, z, 7, seed + 313) - 0.5) * 2.4;
-  return THREE.MathUtils.clamp(Math.floor(15 + broad + hills + detail), 5, WORLD_HEIGHT - 8);
+  const dunes = isDesert(x, z, seed) ? (valueNoise(x, z, 28, seed + 821) - 0.5) * 5 : 0;
+  return THREE.MathUtils.clamp(Math.floor(15 + broad + hills + detail + dunes), 5, WORLD_HEIGHT - 9);
 }
 
 export class VoxelWorld {
@@ -119,7 +151,7 @@ export class VoxelWorld {
         const [localX, y, localZ] = position.split(',').map(Number);
         if (!/^\d+,\d+,\d+$/.test(position) || !Number.isInteger(localX) || localX < 0 || localX >= CHUNK_SIZE
           || !Number.isInteger(localZ) || localZ < 0 || localZ >= CHUNK_SIZE || !Number.isInteger(y) || y < 1 || y >= WORLD_HEIGHT
-          || !Number.isInteger(rawId) || rawId < 0 || rawId > 9) {
+          || !Number.isInteger(rawId) || rawId < 0 || rawId > 12) {
           throw new Error('存档包含无法识别的方块修改。');
         }
         chunkEdits[position] = rawId as BlockId;
@@ -179,20 +211,28 @@ export class VoxelWorld {
         const worldX = originX + localX;
         const worldZ = originZ + localZ;
         const height = terrainHeight(worldX, worldZ, this.seedValue);
+        const desert = isDesert(worldX, worldZ, this.seedValue);
         const beach = height <= SEA_LEVEL + 1;
         for (let y = 0; y <= height; y += 1) {
+          const caveField = valueNoise3(worldX, y * 1.4, worldZ, 11, this.seedValue + 4001) * 0.68
+            + valueNoise3(worldX, y * 1.4, worldZ, 23, this.seedValue + 5381) * 0.32;
+          if (y > 2 && y < height - 2 && caveField > 0.695) continue;
           let id: BlockId;
-          if (y === height) id = beach ? 4 : 1;
-          else if (y >= height - 3) id = beach ? 4 : 2;
-          else id = 3;
           if (y === 0) id = 3;
+          else if (y === height) id = beach || desert ? 4 : 1;
+          else if (y >= height - (desert ? 5 : 3)) id = beach || desert ? 4 : 2;
+          else id = 3;
+          if (id === 3 && y > 3) {
+            const oreRoll = hash3(worldX, y, worldZ, this.seedValue + 7907);
+            if (y < 27 && oreRoll < 0.022) id = 10;
+            else if (y < 19 && oreRoll > 0.022 && oreRoll < 0.043) id = 11;
+          }
           chunk.blocks.set(localKey(localX, y, localZ), id);
         }
         if (height < SEA_LEVEL) {
           for (let y = height + 1; y <= SEA_LEVEL; y += 1) chunk.blocks.set(localKey(localX, y, localZ), 9);
         }
-
-        if (!beach && localX >= 2 && localX <= CHUNK_SIZE - 3 && localZ >= 2 && localZ <= CHUNK_SIZE - 3
+        if (!beach && !desert && localX >= 2 && localX <= CHUNK_SIZE - 3 && localZ >= 2 && localZ <= CHUNK_SIZE - 3
           && hash2(worldX, worldZ, this.seedValue + 1201) < 0.0065) {
           this.addTree(chunk, localX, localZ, height, worldX, worldZ);
         }
@@ -289,6 +329,10 @@ export class VoxelWorld {
       }
     }
     return false;
+  }
+
+  biomeAt(x: number, z: number): string {
+    return isDesert(x, z, this.seedValue) ? '赤岩沙丘' : '青岚草原';
   }
 
   topSolidY(x: number, z: number): number {
