@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#101619" />
+    <meta name="description" content="方块世界：一款原创的第一人称体素沙盒游戏。" />
+    <title>方块世界 · BlockWorld</title>
+  </head>
+  <body>
+    <main id="game-root">
+      <canvas id="world-canvas" aria-label="方块世界游戏画面"></canvas>
+      <div class="world-vignette" aria-hidden="true"></div>
+
+      <section id="game-hud" class="game-hud" hidden aria-label="游戏状态">
+        <div class="hud-brand"><span class="brand-mark">▦</span><span>方块世界</span><i></i><small>创意模式</small></div>
+        <div class="hud-readout"><span class="readout-dot"></span><span id="world-seed-label">世界已载入</span><span class="readout-divider"></span><span id="clock-label">08:00</span></div>
+        <div class="hud-coordinates"><span id="coordinate-label">X 0 · Y 0 · Z 0</span><button id="save-button" class="icon-button" type="button" title="立即保存" aria-label="立即保存">↓</button><button id="pause-button" class="icon-button" type="button" title="暂停游戏" aria-label="暂停游戏">Ⅱ</button></div>
+      </section>
+
+      <div id="crosshair" class="crosshair" hidden aria-hidden="true"><span></span><i></i></div>
+      <div id="target-label" class="target-label" hidden></div>
+      <div id="interaction-hint" class="interaction-hint" hidden><span>左键 <b>挖掘</b></span><span>右键 <b>放置</b></span></div>
+      <div id="hotbar" class="hotbar" hidden aria-label="快捷栏"></div>
+      <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+      <section id="title-screen" class="screen title-screen" aria-labelledby="game-title">
+        <div class="screen-grain" aria-hidden="true"></div>
+        <div class="title-layout">
+          <div class="title-copy">
+            <div class="eyebrow"><span class="eyebrow-line"></span> A WORLD OF YOUR OWN</div>
+            <div class="title-emblem" aria-hidden="true"><span class="emblem-sun"></span><span class="emblem-cube cube-back"></span><span class="emblem-cube cube-front"></span><span class="emblem-spark">✦</span></div>
+            <h1 id="game-title">方块<span>世界</span></h1>
+            <p class="title-subtitle">把想象，搭成一片新天地。</p>
+            <p class="title-description">走进一方由像素与阳光组成的天地。采集、建造、漫游——这里的每个角落，都由你来定义。</p>
+            <div class="title-meta"><span class="meta-pulse"></span> 单人创意沙盒 <i>·</i> 本地世界 <i>·</i> 即刻开始</div>
+          </div>
+
+          <div class="world-card">
+            <div class="card-topline"><span>WORLD SETUP</span><span class="card-version">EARLY ACCESS <b>0.1</b></span></div>
+            <h2>开启一段旅程</h2>
+            <p class="card-intro">每个种子，都是一片独一无二的天地。</p>
+            <label class="field-label" for="seed-input">世界种子 <span>WORLD SEED</span></label>
+            <div class="seed-field"><span class="seed-icon">⌘</span><input id="seed-input" type="text" maxlength="32" autocomplete="off" spellcheck="false" aria-label="世界种子" /><button id="random-seed-button" type="button" title="随机种子" aria-label="生成随机种子">↻</button></div>
+            <p id="save-notice" class="save-notice" hidden>创建新世界会替换当前本地自动存档。</p>
+            <button id="create-world-button" class="primary-button" type="button"><span>创建新世界</span><span class="button-arrow">→</span></button>
+            <button id="continue-button" class="secondary-button" type="button" hidden>继续上次的世界 <span>↗</span></button>
+            <div class="card-footer"><span><i class="footer-dot"></i> 自动保存已就绪</span><span>仅存储于此设备</span></div>
+          </div>
+        </div>
+        <div class="title-bottom"><span>BLOCKWORLD <i>—</i> BUILD YOUR OWN HORIZON</span><span>原创体素沙盒 · 非官方作品</span></div>
+      </section>
+
+      <section id="pause-screen" class="screen pause-screen" hidden aria-labelledby="pause-title">
+        <div class="pause-panel">
+          <div class="eyebrow"><span class="eyebrow-line"></span> WORLD PAUSED</div>
+          <h2 id="pause-title">稍作<span>停留</span></h2>
+          <p>你的世界在这里等你。</p>
+          <button id="resume-button" class="primary-button" type="button"><span>回到世界</span><span class="button-arrow">→</span></button>
+          <button id="pause-save-button" class="secondary-button" type="button">保存并返回标题 <span>⌂</span></button>
+          <label class="sensitivity-control" for="sensitivity-input"><span>鼠标灵敏度</span><input id="sensitivity-input" type="range" min="0.4" max="2.4" step="0.1" /><output id="sensitivity-value">1.0×</output></label>
+          <div class="pause-footer"><span>按 <kbd>ESC</kbd> 继续或暂停</span><span id="pause-save-status">本地自动保存</span></div>
+        </div>
+      </section>
+
+      <div id="loading-screen" class="loading-screen" hidden><div class="loading-cube"><i></i><i></i><i></i></div><p>正在编织你的世界…</p><div class="loading-track"><span></span></div></div>
+      <div class="corner-note" aria-hidden="true">WASD 移动 <span>·</span> 鼠标环顾 <span>·</span> 方块由你创造</div>
+    </main>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
