@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { BLOCKS, createBlockMaterials, type BlockId } from './blocks.ts';
 import { blockIdFromItem, canMineOre, itemDrop, itemLabel, PlayerProgress, RECIPES, type ItemId } from './gameplay.ts';
 import { WorldStorage, type SavedWorld } from './storage.ts';
-import { Wildlife } from './creatures.ts';
+import { Wildlife, type CreatureTarget } from './creatures.ts';
 import { MiningFeedback, type MiningTargetView } from './mining-feedback.ts';
 import { miningDuration, miningSoundInterval } from './mining.ts';
 import { MiningSounds, readSoundVolume, storeSoundVolume } from './sound.ts';
@@ -79,6 +79,7 @@ let currentWorldId: string | null = null;
 let state: GameState = 'title';
 let selectedHotbarIndex = 0;
 let currentTarget: TargetBlock | null = null;
+let currentCreatureTarget: CreatureTarget | null = null;
 let toastTimer = 0;
 let lastChunk = '';
 let lastHudUpdate = 0;
@@ -317,7 +318,9 @@ function itemColor(item: ItemId | null): string {
   if (block) return BLOCKS[block].color;
   if (item?.includes('pickaxe')) return '#c7c9bd';
   if (item?.includes('axe') || item?.includes('shovel') || item?.includes('sword')) return '#b88762';
-  if (item === 'berry' || item === 'berry-tart') return '#d77667';
+  if (item === 'berry' || item === 'berry-tart' || item === 'raw-meat') return '#d77667';
+  if (item === 'cooked-meat') return '#9b5535';
+  if (item === 'plank') return '#aa794e';
   return '#c7d495';
 }
 
@@ -372,20 +375,42 @@ function updateSurvivalHud(): void {
   element<HTMLElement>('hunger-value').textContent = String(Math.ceil(progress.hunger));
 }
 
+function hasNearbyStation(station: 'workbench' | 'campfire'): boolean {
+  if (!world || !player) return false;
+  const stationBlock: BlockId = station === 'workbench' ? 13 : 14;
+  const centerX = Math.floor(player.position.x);
+  const centerY = Math.floor(player.position.y);
+  const centerZ = Math.floor(player.position.z);
+  for (let x = centerX - 2; x <= centerX + 2; x += 1) {
+    for (let y = centerY - 2; y <= centerY + 2; y += 1) {
+      for (let z = centerZ - 2; z <= centerZ + 2; z += 1) {
+        if (world.getBlock(x, y, z) !== stationBlock) continue;
+        const dx = x + 0.5 - player.position.x;
+        const dy = y + 0.5 - player.position.y;
+        const dz = z + 0.5 - player.position.z;
+        if (dx * dx + dy * dy + dz * dz <= 10.5) return true;
+      }
+    }
+  }
+  return false;
+}
+
 function renderInventory(): void {
   if (!progress) return;
   const currentProgress = progress;
+  const stations = { workbench: hasNearbyStation('workbench'), campfire: hasNearbyStation('campfire') };
   const entries = Object.entries(currentProgress.inventory) as Array<[ItemId, number]>;
   inventoryItems.innerHTML = entries.length
     ? entries.map(([item, count]) => `<button class="inventory-item" type="button" data-item="${item}"><span class="inventory-item-swatch" style="--block-color:${itemColor(item)}"></span><span>${itemName(item)}</span><b>×${count}</b></button>`).join('')
     : '<p class="empty-inventory">背包还是空的，去采集一些材料吧。</p>';
   recipeList.innerHTML = RECIPES.map((recipe) => {
     const ingredients = Object.entries(recipe.ingredients).map(([item, count]) => `${itemName(item as ItemId)} ×${count}`).join('　');
-    const canCraft = currentProgress.mode === 'survival' && currentProgress.canCraft(recipe);
+    const canCraft = currentProgress.mode === 'survival' && currentProgress.canCraft(recipe, stations);
     return `<button class="recipe-card" type="button" data-recipe="${recipe.id}" ${canCraft ? '' : 'disabled'}><span class="recipe-title">${recipe.name}</span><span class="recipe-description">${recipe.description}</span><span class="recipe-ingredients">${ingredients}</span><span class="recipe-output">获得 ${recipe.amount} × ${itemName(recipe.output)}</span></button>`;
   }).join('');
+  const stationNote = `${stations.workbench ? '工作台已就绪。' : '石制工具与进阶配方需要工作台。'}${stations.campfire ? '营火已就绪。' : '烤肉配方需要靠近营火。'}`;
   element<HTMLElement>('inventory-mode-note').textContent = currentProgress.mode === 'survival'
-    ? '点击物品可放入当前快捷栏位置。按 E 或 Esc 返回世界。'
+    ? `${stationNote} 点击物品可放入当前快捷栏位置；按 E 或 Esc 返回世界。`
     : '创造模式可自由使用方块；背包与合成仅在生存模式中启用。按 E 或 Esc 返回世界。';
   updateHotbarSelection();
 }
@@ -532,6 +557,8 @@ function returnToTitle(): void {
 
 function updateTarget(): void {
   if (state !== 'playing' || !player) {
+    currentTarget = null;
+    currentCreatureTarget = null;
     selectionOutline.visible = false;
     targetLabel.hidden = true;
     interactionHint.hidden = true;
@@ -540,6 +567,18 @@ function updateTarget(): void {
   raycaster.setFromCamera(centerScreen, camera);
   const meshes = scene.children.filter((child): child is THREE.Mesh => child instanceof THREE.Mesh && !child.userData.ignoreTarget);
   const hit = raycaster.intersectObjects(meshes, false)[0];
+  const creatureHit = wildlife?.target(raycaster) ?? null;
+  if (creatureHit && (!hit || creatureHit.distance < hit.distance)) {
+    currentTarget = null;
+    currentCreatureTarget = creatureHit;
+    selectionOutline.visible = false;
+    targetLabel.textContent = creatureHit.name;
+    targetLabel.hidden = false;
+    interactionHint.innerHTML = '<span>左键 <b>攻击</b></span><span>G <b>喂养野莓</b></span>';
+    interactionHint.hidden = false;
+    return;
+  }
+  currentCreatureTarget = null;
   if (!hit || !hit.face) {
     currentTarget = null;
     selectionOutline.visible = false;
@@ -565,6 +604,7 @@ function updateTarget(): void {
   selectionOutline.visible = true;
   targetLabel.textContent = BLOCKS[id].name;
   targetLabel.hidden = false;
+  interactionHint.innerHTML = '<span>按住左键 <b>挖掘</b></span><span>右键 <b>放置</b></span>';
   interactionHint.hidden = false;
 }
 
@@ -578,7 +618,7 @@ function placementOverlapsPlayer(x: number, y: number, z: number): boolean {
 
 function interact(button: number): void {
   if (!world || !player || !progress || !currentTarget) return;
-  if (button === 0) { startMining(); return; }
+  if (button === 0) { primaryAction(); return; }
   if (button !== 2) return;
   const { placeX, placeY, placeZ } = currentTarget;
   const occupied = world.getBlock(placeX, placeY, placeZ);
@@ -593,6 +633,31 @@ function interact(button: number): void {
     buildHotbar();
     saveGame(false);
   }
+}
+
+function primaryAction(): void {
+  if (currentCreatureTarget) { attackCreature(currentCreatureTarget); return; }
+  startMining();
+}
+
+function attackCreature(target: CreatureTarget): void {
+  if (!progress || !wildlife || target.distance > 4.2) return;
+  const item = progress.selectedItem(selectedHotbarIndex);
+  const damage = item?.includes('sword') ? item.includes('stone') ? 4 : 3 : item?.includes('axe') ? 2 : 1;
+  if (progress.mode === 'survival' && target.health <= damage && progress.count('raw-meat') >= 64) {
+    showToast('生肉堆叠已满，先腾出背包空间。');
+    return;
+  }
+  const result = wildlife.hurt(target.id, damage);
+  if (!result) return;
+  if (progress.mode === 'survival' && item?.startsWith('tool:') && !progress.useTool(item)) showToast(`${itemName(item)}已损坏。`);
+  if (result.killed && progress.mode === 'survival') {
+    const received = progress.add('raw-meat', result.meat);
+    showToast(`${result.name}离开了草原，你获得 ${received} 块生肉。`);
+  } else if (!result.killed) showToast(`${result.name}受到了 ${damage} 点伤害。`);
+  buildHotbar();
+  updateSurvivalHud();
+  saveGame(false);
 }
 
 function startMining(): void {
@@ -744,7 +809,7 @@ function animate(now: number): void {
     }
     const chunk = `${Math.floor(player.position.x / 16)},${Math.floor(player.position.z / 16)}`;
     if (chunk !== lastChunk) { lastChunk = chunk; world.loadAround(player.position); }
-    wildlife?.update(player.position, delta, elapsed);
+    wildlife?.update(player.position, delta, elapsed, progress?.selectedItem(selectedHotbarIndex) === 'berry');
     updateTarget();
     advanceMining(delta);
     updateDaylight(elapsed);
@@ -837,8 +902,18 @@ function attachEvents(): void {
   recipeList.addEventListener('click', (event) => {
     const button = (event.target as HTMLElement).closest<HTMLButtonElement>('[data-recipe]');
     const recipeId = button?.dataset.recipe;
-    const crafted = recipeId ? progress?.craft(recipeId) : null;
-    if (!crafted) { showToast('材料不足，无法合成。'); return; }
+    const recipe = RECIPES.find((entry) => entry.id === recipeId);
+    const stations = { workbench: hasNearbyStation('workbench'), campfire: hasNearbyStation('campfire') };
+    const crafted = recipeId ? progress?.craft(recipeId, stations) : null;
+    if (!crafted) {
+      const missingStation = recipe?.station === 'workbench' && !stations.workbench
+        ? '这项配方需要靠近已放置的工作台。'
+        : recipe?.station === 'campfire' && !stations.campfire
+          ? '这项配方需要靠近已放置的营火。'
+          : '材料不足或背包空间不足，无法合成。';
+      showToast(missingStation);
+      return;
+    }
     buildHotbar();
     renderInventory();
     updateSurvivalHud();
@@ -865,7 +940,7 @@ function attachEvents(): void {
   canvas.addEventListener('click', () => { if (state === 'playing' && document.pointerLockElement !== canvas && pointerLockAvailable) requestPointerLock(); });
   canvas.addEventListener('mousedown', (event) => {
     if (state !== 'playing' || document.pointerLockElement !== canvas) return;
-    if (event.button === 0) startMining();
+    if (event.button === 0) primaryAction();
     else interact(event.button);
   });
   canvas.addEventListener('pointerdown', (event) => {
@@ -874,7 +949,7 @@ function attachEvents(): void {
     fallbackPointerX = event.clientX;
     fallbackPointerY = event.clientY;
     fallbackPointerDistance = 0;
-    if (event.button === 0) startMining();
+    if (event.button === 0) primaryAction();
     if (event.isTrusted) canvas.setPointerCapture(event.pointerId);
   });
   document.addEventListener('pointermove', (event) => {
@@ -927,6 +1002,20 @@ function attachEvents(): void {
         updateSurvivalHud();
         showToast(`恢复 ${restored} 点饱食度。`);
       } else showToast('当前手持物品不能食用。');
+      return;
+    }
+    if (event.code === 'KeyG') {
+      if (progress?.mode !== 'survival' || progress.selectedItem(selectedHotbarIndex) !== 'berry' || progress.count('berry') < 1) {
+        showToast('手持野莓才能喂养野生动物。');
+        return;
+      }
+      const animalName = player ? wildlife?.feedNearest(player.position) : null;
+      if (!animalName) { showToast('附近没有愿意接近的动物。'); return; }
+      progress.remove('berry', 1);
+      buildHotbar();
+      updateSurvivalHud();
+      saveGame(false);
+      showToast(`${animalName}开始跟随你，远离后也会努力追上。`);
       return;
     }
     if (event.code === 'Space') { event.preventDefault(); if (!event.repeat) player?.jump(); }

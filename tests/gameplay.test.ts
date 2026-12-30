@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { canMineOre, PlayerProgress } from '../src/gameplay.ts';
+import { canMineOre, PlayerProgress, RECIPES } from '../src/gameplay.ts';
 import { miningDuration, miningStage } from '../src/mining.ts';
 
 test('survival crafting spends ingredients and equips durable tools', () => {
@@ -62,7 +62,7 @@ test('respawn restores needs, drops half the stacks, and clears emptied hotbar s
 test('stone axe recipe creates a durable chopping tool', () => {
   const progress = new PlayerProgress('survival');
   progress.add('stick', 2);
-  assert.equal(progress.craft('stone-axe')?.output, 'tool:stone-axe');
+  assert.equal(progress.craft('stone-axe', { workbench: true, campfire: false })?.output, 'tool:stone-axe');
   assert.equal(progress.durability['tool:stone-axe'], 112);
 });
 
@@ -96,11 +96,57 @@ test('new shovel and sword recipes retain their durability through save restorat
   progress.add('block:3', 6);
   assert.equal(progress.craft('wood-shovel')?.output, 'tool:wood-shovel');
   assert.equal(progress.craft('wood-sword')?.output, 'tool:wood-sword');
-  assert.equal(progress.craft('stone-shovel')?.output, 'tool:stone-shovel');
-  assert.equal(progress.craft('stone-sword')?.output, 'tool:stone-sword');
+  assert.equal(progress.craft('stone-shovel', { workbench: true, campfire: false })?.output, 'tool:stone-shovel');
+  assert.equal(progress.craft('stone-sword', { workbench: true, campfire: false })?.output, 'tool:stone-sword');
   const restored = new PlayerProgress('survival', progress.toJSON());
   assert.equal(restored.durability['tool:wood-shovel'], 59);
   assert.equal(restored.durability['tool:wood-sword'], 59);
   assert.equal(restored.durability['tool:stone-shovel'], 131);
   assert.equal(restored.durability['tool:stone-sword'], 131);
+});
+
+
+test('planks create a workbench that gates advanced recipes', () => {
+  const progress = new PlayerProgress('survival');
+  progress.add('block:5', 2);
+  progress.add('block:3', 4);
+  progress.add('stick', 2);
+  assert.equal(progress.craft('planks')?.amount, 4);
+  assert.equal(progress.craft('workbench')?.output, 'block:13');
+  const stonePickaxe = RECIPES.find((recipe) => recipe.id === 'stone-pickaxe');
+  assert.ok(stonePickaxe);
+  assert.equal(progress.canCraft(stonePickaxe), false);
+  assert.equal(progress.canCraft(stonePickaxe, { workbench: true, campfire: false }), true);
+  assert.equal(progress.craft('stone-pickaxe'), null);
+  assert.equal(progress.craft('stone-pickaxe', { workbench: true, campfire: false })?.output, 'tool:stone-pickaxe');
+});
+
+test('raw meat is stackable and restores hunger when eaten', () => {
+  const progress = new PlayerProgress('survival');
+  progress.add('raw-meat', 2);
+  progress.assignHotbar(5, 'raw-meat');
+  progress.hunger = 6;
+  assert.equal(progress.eatSelected(5), 3);
+  assert.equal(progress.hunger, 9);
+  assert.equal(progress.count('raw-meat'), 1);
+});
+
+
+test('campfire crafting gates roasting and cooked meat restores more hunger', () => {
+  const progress = new PlayerProgress('survival');
+  progress.add('block:3', 3);
+  progress.add('stick', 2);
+  progress.add('raw-meat', 1);
+  const roastRecipe = RECIPES.find((recipe) => recipe.id === 'roast-meat');
+  assert.ok(roastRecipe);
+  assert.equal(progress.canCraft(roastRecipe, { workbench: true, campfire: false }), false);
+  assert.equal(progress.craft('campfire')?.output, 'block:14');
+  assert.equal(progress.craft('roast-meat', { workbench: true, campfire: false }), null);
+  assert.equal(progress.craft('roast-meat', { workbench: false, campfire: true })?.output, 'cooked-meat');
+  progress.assignHotbar(5, 'cooked-meat');
+  const restored = new PlayerProgress('survival', progress.toJSON());
+  restored.hunger = 6;
+  assert.equal(restored.eatSelected(5), 7);
+  assert.equal(restored.hunger, 13);
+  assert.equal(restored.count('cooked-meat'), 0);
 });

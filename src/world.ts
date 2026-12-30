@@ -151,7 +151,7 @@ export class VoxelWorld {
         const [localX, y, localZ] = position.split(',').map(Number);
         if (!/^\d+,\d+,\d+$/.test(position) || !Number.isInteger(localX) || localX < 0 || localX >= CHUNK_SIZE
           || !Number.isInteger(localZ) || localZ < 0 || localZ >= CHUNK_SIZE || !Number.isInteger(y) || y < 1 || y >= WORLD_HEIGHT
-          || !Number.isInteger(rawId) || rawId < 0 || rawId > 12) {
+          || !Number.isInteger(rawId) || rawId < 0 || rawId > 14) {
           throw new Error('存档包含无法识别的方块修改。');
         }
         chunkEdits[position] = rawId as BlockId;

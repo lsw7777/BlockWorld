@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export type BlockId = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12;
+export type BlockId = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13 | 14;
 
 export type MiningToolKind = 'pickaxe' | 'shovel' | 'axe' | 'sword';
 
@@ -28,9 +28,11 @@ export const BLOCKS: Record<BlockId, BlockDefinition> = {
   10: { id: 10, name: '煤晶矿石', color: '#6f716e', solid: true, material: 11, hardness: 2.7, preferredTool: 'pickaxe' },
   11: { id: 11, name: '赤铜矿石', color: '#bb7959', solid: true, material: 12, hardness: 3.1, preferredTool: 'pickaxe' },
   12: { id: 12, name: '萤石灯', color: '#eacb72', solid: true, material: 13, hardness: 0.8, preferredTool: 'pickaxe' },
+  13: { id: 13, name: '野外工作台', color: '#9b6946', solid: true, material: 14, hardness: 2.5, preferredTool: 'axe' },
+  14: { id: 14, name: '石圈营火', color: '#c76b42', solid: true, material: 16, hardness: 0.6, preferredTool: null },
 };
 
-export const HOTBAR_BLOCKS: BlockId[] = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+export const HOTBAR_BLOCKS: BlockId[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 13, 14];
 
 interface TextureStyle {
   key: string;
@@ -54,6 +56,10 @@ const TEXTURE_STYLES: TextureStyle[] = [
   { key: 'coal-ore', base: '#747875', shade: '#383d3b', accent: '#252a29' },
   { key: 'copper-ore', base: '#8b7770', shade: '#b76f50', accent: '#d49a6d' },
   { key: 'lantern', base: '#dfbd68', shade: '#ac773d', accent: '#fff0ad' },
+  { key: 'workbench-top', base: '#aa794e', shade: '#754b31', accent: '#d3a36a' },
+  { key: 'workbench-side', base: '#8b5a38', shade: '#67412c', accent: '#b67a4c' },
+  { key: 'campfire-top', base: '#c76b42', shade: '#753c2e', accent: '#ffd36e' },
+  { key: 'campfire-side', base: '#71675a', shade: '#4b4d48', accent: '#d4874d' },
 ];
 
 function makeTexture(style: TextureStyle, index: number): THREE.CanvasTexture {
@@ -135,8 +141,8 @@ export function createBlockMaterials(): THREE.MeshLambertMaterial[] {
       transparent,
       opacity: style.key === 'water' ? 0.76 : style.key === 'glass' ? 0.48 : 1,
       depthWrite: style.key !== 'water',
-      emissive: style.key === 'lantern' ? '#e5aa3d' : '#000000',
-      emissiveIntensity: style.key === 'lantern' ? 0.45 : 0,
+      emissive: style.key === 'lantern' ? '#e5aa3d' : style.key === 'campfire-top' ? '#d34a1f' : '#000000',
+      emissiveIntensity: style.key === 'lantern' ? 0.45 : style.key === 'campfire-top' ? 0.34 : 0,
       side: THREE.DoubleSide,
     });
   });
@@ -149,5 +155,7 @@ export function isTransparentBlock(id: BlockId): boolean {
 export function materialForFace(id: BlockId, normalY: number): number {
   if (id === 1) return normalY > 0 ? 0 : normalY < 0 ? 2 : 1;
   if (id === 5) return normalY === 0 ? 6 : 5;
+  if (id === 13) return normalY > 0 ? 14 : 15;
+  if (id === 14) return normalY > 0 ? 16 : 17;
   return BLOCKS[id].material;
 }

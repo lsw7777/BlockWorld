@@ -1,7 +1,7 @@
 import type { BlockId } from './blocks.ts';
 
 export type GameMode = 'creative' | 'survival';
-export type ItemId = `block:${BlockId}` | 'coal' | 'copper' | 'stick' | 'berry' | 'berry-tart' | 'tool:wood-pickaxe' | 'tool:stone-pickaxe' | 'tool:wood-axe' | 'tool:stone-axe' | 'tool:wood-shovel' | 'tool:stone-shovel' | 'tool:wood-sword' | 'tool:stone-sword';
+export type ItemId = `block:${BlockId}` | 'coal' | 'copper' | 'stick' | 'plank' | 'berry' | 'berry-tart' | 'raw-meat' | 'cooked-meat' | 'tool:wood-pickaxe' | 'tool:stone-pickaxe' | 'tool:wood-axe' | 'tool:stone-axe' | 'tool:wood-shovel' | 'tool:stone-shovel' | 'tool:wood-sword' | 'tool:stone-sword';
 
 export interface Recipe {
   id: string;
@@ -10,6 +10,12 @@ export interface Recipe {
   output: ItemId;
   amount: number;
   description: string;
+  station?: 'workbench' | 'campfire';
+}
+
+export interface CraftingStations {
+  workbench: boolean;
+  campfire: boolean;
 }
 
 export interface ProgressSave {
@@ -21,15 +27,21 @@ export interface ProgressSave {
 }
 
 export const RECIPES: Recipe[] = [
+  { id: 'planks', name: '木板 ×4', ingredients: { 'block:5': 1 }, output: 'plank', amount: 4, description: '将一块暖杉木加工成木板。' },
+  { id: 'workbench', name: '野外工作台', ingredients: { plank: 4 }, output: 'block:13', amount: 1, description: '放置后靠近它即可制作进阶工具。' },
+  { id: 'campfire', name: '石圈营火', ingredients: { 'block:3': 3, stick: 2 }, output: 'block:14', amount: 1, description: '放置后可在旁边烤制狩猎所得的生肉。' },
   { id: 'sticks', name: '木棍 ×4', ingredients: { 'block:5': 1 }, output: 'stick', amount: 4, description: '一段木材，制作基础工具材料。' },
   { id: 'wood-pickaxe', name: '木镐', ingredients: { 'block:5': 3, stick: 2 }, output: 'tool:wood-pickaxe', amount: 1, description: '可采集煤晶矿石，耐久 48。' },
-  { id: 'stone-pickaxe', name: '石镐', ingredients: { 'block:3': 3, stick: 2 }, output: 'tool:stone-pickaxe', amount: 1, description: '可采集煤晶与赤铜矿石，耐久 112。' },
+  { id: 'stone-pickaxe', name: '石镐', ingredients: { 'block:3': 3, stick: 2 }, output: 'tool:stone-pickaxe', amount: 1, description: '可采集煤晶与赤铜矿石，耐久 112。', station: 'workbench' },
   { id: 'wood-axe', name: '木斧', ingredients: { 'block:5': 2, stick: 2 }, output: 'tool:wood-axe', amount: 1, description: '伐木工具，耐久 48。' },
-  { id: 'stone-axe', name: '石斧', ingredients: { 'block:3': 3, stick: 2 }, output: 'tool:stone-axe', amount: 1, description: '耐用伐木工具，耐久 112。' },
+  { id: 'stone-axe', name: '石斧', ingredients: { 'block:3': 3, stick: 2 }, output: 'tool:stone-axe', amount: 1, description: '耐用伐木工具，耐久 112。', station: 'workbench' },
   { id: 'wood-shovel', name: '木铲', ingredients: { 'block:5': 1, stick: 2 }, output: 'tool:wood-shovel', amount: 1, description: '挖掘泥土与沙砾更快，耐久 59。' },
-  { id: 'stone-shovel', name: '石铲', ingredients: { 'block:3': 1, stick: 2 }, output: 'tool:stone-shovel', amount: 1, description: '耐用挖掘工具，耐久 131。' },
+  { id: 'stone-shovel', name: '石铲', ingredients: { 'block:3': 1, stick: 2 }, output: 'tool:stone-shovel', amount: 1, description: '耐用挖掘工具，耐久 131。', station: 'workbench' },
   { id: 'wood-sword', name: '木剑', ingredients: { 'block:5': 2, stick: 1 }, output: 'tool:wood-sword', amount: 1, description: '挥击轻快，清理树叶更有效，耐久 59。' },
-  { id: 'stone-sword', name: '石剑', ingredients: { 'block:3': 2, stick: 1 }, output: 'tool:stone-sword', amount: 1, description: '挥击稳定，清理树叶更有效，耐久 131。' },
+  { id: 'stone-sword', name: '石剑', ingredients: { 'block:3': 2, stick: 1 }, output: 'tool:stone-sword', amount: 1, description: '挥击稳定，清理树叶更有效，耐久 131。', station: 'workbench' },
+  { id: 'stone-bricks', name: '赤陶砖 ×4', ingredients: { 'block:3': 4 }, output: 'block:7', amount: 4, description: '将灰岩加工成耐用的建材。', station: 'workbench' },
+  { id: 'lantern', name: '萤石灯', ingredients: { coal: 1, copper: 2 }, output: 'block:12', amount: 1, description: '用煤晶与赤铜制作照明方块。', station: 'workbench' },
+  { id: 'roast-meat', name: '烤肉', ingredients: { 'raw-meat': 1 }, output: 'cooked-meat', amount: 1, description: '营火烤制，食用后恢复 7 点饥饿值。', station: 'campfire' },
   { id: 'berry-tart', name: '莓果馅饼', ingredients: { berry: 3 }, output: 'berry-tart', amount: 1, description: '食用后恢复 6 点饥饿值。' },
 ];
 
@@ -40,7 +52,7 @@ export function blockItem(id: BlockId): ItemId {
 export function blockIdFromItem(item: ItemId | null): BlockId | null {
   if (!item || !item.startsWith('block:')) return null;
   const id = Number(item.slice(6));
-  return Number.isInteger(id) && id >= 1 && id <= 12 ? id as BlockId : null;
+  return Number.isInteger(id) && id >= 1 && id <= 14 ? id as BlockId : null;
 }
 
 function maxStack(item: ItemId): number {
@@ -56,7 +68,7 @@ function durabilityFor(item: ItemId): number {
 }
 
 function validItem(value: string): value is ItemId {
-  return /^(block:(?:[1-9]|1[0-2])|coal|copper|stick|berry|berry-tart|tool:(?:wood|stone)-(?:pickaxe|axe|shovel|sword))$/.test(value);
+  return /^(block:(?:[1-9]|1[0-4])|coal|copper|stick|plank|berry|berry-tart|raw-meat|cooked-meat|tool:(?:wood|stone)-(?:pickaxe|axe|shovel|sword))$/.test(value);
 }
 
 export class PlayerProgress {
@@ -137,9 +149,9 @@ export class PlayerProgress {
     this.hotbar[index] = item;
   }
 
-  craft(recipeId: string): Recipe | null {
+  craft(recipeId: string, stations: CraftingStations = { workbench: false, campfire: false }): Recipe | null {
     const recipe = RECIPES.find((entry) => entry.id === recipeId);
-    if (!recipe || !this.canCraft(recipe)) return null;
+    if (!recipe || !this.canCraft(recipe, stations)) return null;
     for (const [item, amount] of Object.entries(recipe.ingredients) as Array<[ItemId, number]>) this.remove(item, amount);
     this.add(recipe.output, recipe.amount);
     if (recipe.output.startsWith('tool:')) this.durability[recipe.output] = durabilityFor(recipe.output);
@@ -150,8 +162,12 @@ export class PlayerProgress {
     return recipe;
   }
 
-  canCraft(recipe: Recipe): boolean {
-    return Object.entries(recipe.ingredients).every(([rawItem, amount]) => this.count(rawItem as ItemId) >= (amount ?? 0))
+  canCraft(recipe: Recipe, stations: CraftingStations = { workbench: false, campfire: false }): boolean {
+    const stationAvailable = recipe.station === 'workbench' ? stations.workbench
+      : recipe.station === 'campfire' ? stations.campfire
+        : true;
+    return stationAvailable
+      && Object.entries(recipe.ingredients).every(([rawItem, amount]) => this.count(rawItem as ItemId) >= (amount ?? 0))
       && this.count(recipe.output) + recipe.amount <= maxStack(recipe.output);
   }
 
@@ -169,7 +185,7 @@ export class PlayerProgress {
 
   eatSelected(index: number): number {
     const item = this.selectedItem(index);
-    const nutrition = item === 'berry' ? 3 : item === 'berry-tart' ? 6 : 0;
+    const nutrition = item === 'berry' ? 3 : item === 'raw-meat' ? 3 : item === 'cooked-meat' ? 7 : item === 'berry-tart' ? 6 : 0;
     if (!item || nutrition === 0 || !this.remove(item, 1)) return 0;
     this.hunger = Math.min(20, this.hunger + nutrition);
     return nutrition;
@@ -228,7 +244,7 @@ export function itemLabel(item: ItemId): string {
   const block = /^block:(\d+)$/.exec(item);
   if (block) return `方块 ${block[1]}`;
   const names: Partial<Record<ItemId, string>> = {
-    coal: '煤晶', copper: '赤铜矿', stick: '木棍', berry: '野莓', 'berry-tart': '莓果馅饼',
+    coal: '煤晶', copper: '赤铜矿', stick: '木棍', plank: '暖杉木板', berry: '野莓', 'berry-tart': '莓果馅饼', 'raw-meat': '生肉', 'cooked-meat': '烤肉',
     'tool:wood-pickaxe': '木镐', 'tool:stone-pickaxe': '石镐', 'tool:wood-axe': '木斧', 'tool:stone-axe': '石斧',
     'tool:wood-shovel': '木铲', 'tool:stone-shovel': '石铲', 'tool:wood-sword': '木剑', 'tool:stone-sword': '石剑',
   };
@@ -241,7 +257,7 @@ export function itemDrop(block: BlockId): { item: ItemId; amount: number } | nul
   if (block === 4) return { item: 'block:4', amount: 1 };
   if (block === 5) return { item: 'block:5', amount: 1 };
   if (block === 6) return { item: 'berry', amount: 1 };
-  if (block === 7 || block === 8 || block === 12) return { item: blockItem(block), amount: 1 };
+  if (block === 7 || block === 8 || block === 12 || block === 13 || block === 14) return { item: blockItem(block), amount: 1 };
   if (block === 10) return { item: 'coal', amount: 1 };
   if (block === 11) return { item: 'copper', amount: 1 };
   return null;

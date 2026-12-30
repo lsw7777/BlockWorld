@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import { VoxelWorld } from '../src/world.ts';
 
 function createWorld(seed: string, edits?: Record<string, Record<string, number>>): VoxelWorld {
-  const materials = Array.from({ length: 14 }, () => new THREE.MeshLambertMaterial());
+  const materials = Array.from({ length: 18 }, () => new THREE.MeshLambertMaterial());
   return new VoxelWorld(new THREE.Scene(), materials, seed, edits, 0);
 }
 
@@ -32,10 +32,14 @@ test('block edits survive serializing and restoring a world', () => {
     const z = 8;
     const y = original.topSolidY(x, z) + 1;
     assert.equal(original.setBlock(x, y, z, 7), true);
+    assert.equal(original.setBlock(x, y + 1, z, 13), true);
+    assert.equal(original.setBlock(x, y + 2, z, 14), true);
     const edits = original.serializeEdits();
     restored = createWorld('build-test', edits);
     restored.loadAround(new THREE.Vector3(8, 0, 8));
     assert.equal(restored.getBlock(x, y, z), 7);
+    assert.equal(restored.getBlock(x, y + 1, z), 13);
+    assert.equal(restored.getBlock(x, y + 2, z), 14);
     assert.equal(restored.setBlock(x, y, z, 0), true);
     assert.equal(restored.getBlock(x, y, z), 0);
   } finally {
@@ -62,6 +66,7 @@ test('negative world coordinates map to the correct chunk', () => {
 test('invalid saved block IDs are rejected', () => {
   const invalid: Record<string, Record<string, number>> = { '0,0': { '1,4,1': 42 } };
   assert.throws(() => createWorld('invalid-save', invalid), /无法识别的方块修改/);
+  assert.throws(() => createWorld('invalid-save', { '0,0': { '1,4,1': 15 } }), /无法识别的方块修改/);
 });
 test('biome, cave, and ore generation remains deterministic', () => {
   const world = createWorld('orchard-42');
