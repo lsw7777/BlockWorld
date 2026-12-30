@@ -2,28 +2,32 @@ import * as THREE from 'three';
 
 export type BlockId = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12;
 
+export type MiningToolKind = 'pickaxe' | 'shovel' | 'axe' | 'sword';
+
 export interface BlockDefinition {
   id: BlockId;
   name: string;
   color: string;
   solid: boolean;
   material: number;
+  hardness: number;
+  preferredTool: MiningToolKind | null;
 }
 
 export const BLOCKS: Record<BlockId, BlockDefinition> = {
-  0: { id: 0, name: '空气', color: '#000000', solid: false, material: -1 },
-  1: { id: 1, name: '青葱草方块', color: '#69ba58', solid: true, material: 0 },
-  2: { id: 2, name: '湿润泥土', color: '#946044', solid: true, material: 2 },
-  3: { id: 3, name: '灰岩', color: '#858b8a', solid: true, material: 3 },
-  4: { id: 4, name: '浅滩细沙', color: '#d8c28c', solid: true, material: 4 },
-  5: { id: 5, name: '暖杉木', color: '#a66b42', solid: true, material: 5 },
-  6: { id: 6, name: '青叶树冠', color: '#518754', solid: true, material: 7 },
-  7: { id: 7, name: '赤陶砖', color: '#bc6c52', solid: true, material: 8 },
-  8: { id: 8, name: '淡青玻璃', color: '#9edee0', solid: true, material: 9 },
-  9: { id: 9, name: '清澈水体', color: '#559fd5', solid: false, material: 10 },
-  10: { id: 10, name: '煤晶矿石', color: '#6f716e', solid: true, material: 11 },
-  11: { id: 11, name: '赤铜矿石', color: '#bb7959', solid: true, material: 12 },
-  12: { id: 12, name: '萤石灯', color: '#eacb72', solid: true, material: 13 },
+  0: { id: 0, name: '空气', color: '#000000', solid: false, material: -1, hardness: 0, preferredTool: null },
+  1: { id: 1, name: '青葱草方块', color: '#69ba58', solid: true, material: 0, hardness: 0.65, preferredTool: 'shovel' },
+  2: { id: 2, name: '湿润泥土', color: '#946044', solid: true, material: 2, hardness: 0.55, preferredTool: 'shovel' },
+  3: { id: 3, name: '灰岩', color: '#858b8a', solid: true, material: 3, hardness: 1.8, preferredTool: 'pickaxe' },
+  4: { id: 4, name: '浅滩细沙', color: '#d8c28c', solid: true, material: 4, hardness: 0.4, preferredTool: 'shovel' },
+  5: { id: 5, name: '暖杉木', color: '#a66b42', solid: true, material: 5, hardness: 1.5, preferredTool: 'axe' },
+  6: { id: 6, name: '青叶树冠', color: '#518754', solid: true, material: 7, hardness: 0.25, preferredTool: 'sword' },
+  7: { id: 7, name: '赤陶砖', color: '#bc6c52', solid: true, material: 8, hardness: 1.7, preferredTool: 'pickaxe' },
+  8: { id: 8, name: '淡青玻璃', color: '#9edee0', solid: true, material: 9, hardness: 0.2, preferredTool: null },
+  9: { id: 9, name: '清澈水体', color: '#559fd5', solid: false, material: 10, hardness: 0.1, preferredTool: null },
+  10: { id: 10, name: '煤晶矿石', color: '#6f716e', solid: true, material: 11, hardness: 2.7, preferredTool: 'pickaxe' },
+  11: { id: 11, name: '赤铜矿石', color: '#bb7959', solid: true, material: 12, hardness: 3.1, preferredTool: 'pickaxe' },
+  12: { id: 12, name: '萤石灯', color: '#eacb72', solid: true, material: 13, hardness: 0.8, preferredTool: 'pickaxe' },
 };
 
 export const HOTBAR_BLOCKS: BlockId[] = [1, 2, 3, 4, 5, 6, 7, 8, 9];

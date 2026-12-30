@@ -3,6 +3,9 @@ import { BLOCKS, createBlockMaterials, type BlockId } from './blocks.ts';
 import { blockIdFromItem, canMineOre, itemDrop, itemLabel, PlayerProgress, RECIPES, type ItemId } from './gameplay.ts';
 import { WorldStorage, type SavedWorld } from './storage.ts';
 import { Wildlife } from './creatures.ts';
+import { MiningFeedback, type MiningTargetView } from './mining-feedback.ts';
+import { miningDuration, miningSoundInterval } from './mining.ts';
+import { MiningSounds, readSoundVolume, storeSoundVolume } from './sound.ts';
 import { VoxelWorld } from './world.ts';
 import './style.css';
 
@@ -14,7 +17,7 @@ const REACH = 6;
 
 type GameState = 'title' | 'loading' | 'playing' | 'paused' | 'inventory';
 
-interface TargetBlock { x: number; y: number; z: number; placeX: number; placeY: number; placeZ: number; id: BlockId }
+interface TargetBlock extends MiningTargetView { placeX: number; placeY: number; placeZ: number; id: BlockId }
 
 function element<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -49,6 +52,11 @@ const inventoryItems = element<HTMLElement>('inventory-items');
 const recipeList = element<HTMLElement>('recipe-list');
 const survivalStatus = element<HTMLElement>('survival-status');
 const modeLabel = element<HTMLElement>('mode-label');
+const miningProgressBar = element<HTMLElement>('mining-progress');
+const miningProgressFill = element<HTMLElement>('mining-progress-fill');
+const miningProgressValue = element<HTMLElement>('mining-progress-value');
+const soundVolumeInput = element<HTMLInputElement>('sound-volume-input');
+const soundVolumeValue = element<HTMLOutputElement>('sound-volume-value');
 
 let renderer: THREE.WebGLRenderer;
 let scene: THREE.Scene;
@@ -59,6 +67,14 @@ let player: PlayerController | null = null;
 let progress: PlayerProgress | null = null;
 let worldStorage: WorldStorage | null = null;
 let wildlife: Wildlife | null = null;
+let miningFeedback: MiningFeedback | null = null;
+const miningSounds = new MiningSounds();
+let miningHeld = false;
+let miningKey = '';
+let miningElapsed = 0;
+let miningLastSound = 0;
+let miningBlockedKey = '';
+let miningMessageKey = '';
 let currentWorldId: string | null = null;
 let state: GameState = 'title';
 let selectedHotbarIndex = 0;
@@ -257,6 +273,7 @@ function initializeGraphics(): boolean {
   scene.fog = new THREE.Fog('#a9d2d7', 58, 112);
   camera = new THREE.PerspectiveCamera(72, window.innerWidth / window.innerHeight, 0.1, 180);
   camera.position.set(8.5, 20, 8.5);
+  scene.add(camera);
   try {
     renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.65));
@@ -277,6 +294,7 @@ function initializeGraphics(): boolean {
   sunlight.position.set(-35, 55, 24);
   scene.add(sunlight);
   scene.add(selectionOutline);
+  miningFeedback = new MiningFeedback(scene, camera);
   window.addEventListener('resize', resizeRenderer);
   return true;
 }
@@ -298,7 +316,7 @@ function itemColor(item: ItemId | null): string {
   const block = blockIdFromItem(item);
   if (block) return BLOCKS[block].color;
   if (item?.includes('pickaxe')) return '#c7c9bd';
-  if (item?.includes('axe')) return '#b88762';
+  if (item?.includes('axe') || item?.includes('shovel') || item?.includes('sword')) return '#b88762';
   if (item === 'berry' || item === 'berry-tart') return '#d77667';
   return '#c7d495';
 }
@@ -315,6 +333,7 @@ function buildHotbar(): void {
     hotbar.append(slot);
   }
   updateHotbarSelection();
+  miningFeedback?.setSelectedItem(progress?.selectedItem(selectedHotbarIndex) ?? null);
 }
 
 function updateHotbarSelection(): void {
@@ -325,6 +344,7 @@ function updateHotbarSelection(): void {
 function selectHotbar(index: number): void {
   selectedHotbarIndex = (index + 9) % 9;
   updateHotbarSelection();
+  miningFeedback?.setSelectedItem(progress?.selectedItem(selectedHotbarIndex) ?? null);
 }
 
 function requestPointerLock(): void {
@@ -372,6 +392,7 @@ function renderInventory(): void {
 
 function openInventory(): void {
   if (state !== 'playing') return;
+  stopMining();
   state = 'inventory';
   currentTarget = null;
   selectionOutline.visible = false;
@@ -414,6 +435,7 @@ function startWorld(seed: string, saved?: SavedWorld, worldId?: string): void {
       }
       world.loadAround(player.position);
       wildlife = new Wildlife(scene, world);
+      stopMining();
       lastChunk = '';
       lastHudUpdate = 0;
       elapsed = 0;
@@ -469,6 +491,7 @@ function saveGame(notify = false): boolean {
 
 function enterPause(): void {
   if (state !== 'playing') return;
+  stopMining();
   state = 'paused';
   selectionOutline.visible = false;
   currentTarget = null;
@@ -485,6 +508,7 @@ function resumeGame(): void {
 }
 
 function returnToTitle(): void {
+  stopMining();
   saveGame(false);
   wildlife?.dispose();
   wildlife = null;
@@ -514,7 +538,7 @@ function updateTarget(): void {
     return;
   }
   raycaster.setFromCamera(centerScreen, camera);
-  const meshes = scene.children.filter((child): child is THREE.Mesh => child instanceof THREE.Mesh);
+  const meshes = scene.children.filter((child): child is THREE.Mesh => child instanceof THREE.Mesh && !child.userData.ignoreTarget);
   const hit = raycaster.intersectObjects(meshes, false)[0];
   if (!hit || !hit.face) {
     currentTarget = null;
@@ -536,7 +560,7 @@ function updateTarget(): void {
     interactionHint.hidden = true;
     return;
   }
-  currentTarget = { x, y, z, placeX: x + normal.x, placeY: y + normal.y, placeZ: z + normal.z, id };
+  currentTarget = { x, y, z, placeX: x + normal.x, placeY: y + normal.y, placeZ: z + normal.z, id, normalX: normal.x, normalY: normal.y, normalZ: normal.z };
   selectionOutline.position.set(x + 0.5, y + 0.5, z + 0.5);
   selectionOutline.visible = true;
   targetLabel.textContent = BLOCKS[id].name;
@@ -554,31 +578,7 @@ function placementOverlapsPlayer(x: number, y: number, z: number): boolean {
 
 function interact(button: number): void {
   if (!world || !player || !progress || !currentTarget) return;
-  if (button === 0) {
-    if (currentTarget.y <= 0) { showToast('基岩不可破坏。'); return; }
-    const selected = progress.selectedItem(selectedHotbarIndex);
-    if (progress.mode === 'survival' && !canMineOre(currentTarget.id, selected)) {
-      showToast(currentTarget.id === 11 ? '赤铜矿需要石镐采集。' : '煤晶矿需要木镐或更好的工具。');
-      return;
-    }
-    const drop = itemDrop(currentTarget.id);
-    if (progress.mode === 'survival' && drop && progress.count(drop.item) + drop.amount > 64) {
-      showToast(`${itemName(drop.item)}已达到堆叠上限。`);
-      return;
-    }
-    if (world.setBlock(currentTarget.x, currentTarget.y, currentTarget.z, 0)) {
-      if (progress.mode === 'survival' && drop) progress.add(drop.item, drop.amount);
-      const usesPickaxe = selected?.includes('pickaxe') && [3, 10, 11].includes(currentTarget.id);
-      const usesAxe = selected?.includes('axe') && [5, 6].includes(currentTarget.id);
-      if (progress.mode === 'survival' && selected?.startsWith('tool:') && (usesPickaxe || usesAxe)) {
-        if (!progress.useTool(selected)) showToast(`${itemName(selected)}已损坏。`);
-      }
-      buildHotbar();
-      updateSurvivalHud();
-      saveGame(false);
-    }
-    return;
-  }
+  if (button === 0) { startMining(); return; }
   if (button !== 2) return;
   const { placeX, placeY, placeZ } = currentTarget;
   const occupied = world.getBlock(placeX, placeY, placeZ);
@@ -593,6 +593,114 @@ function interact(button: number): void {
     buildHotbar();
     saveGame(false);
   }
+}
+
+function startMining(): void {
+  if (state !== 'playing' || !world || !player || !progress || !currentTarget) return;
+  if (currentTarget.y <= 0) { showToast('基岩不可破坏。'); return; }
+  miningHeld = true;
+  miningKey = '';
+  miningElapsed = 0;
+  miningLastSound = 0;
+  miningMessageKey = '';
+  miningSounds.unlock();
+  miningSounds.play(currentTarget.id, progress.selectedItem(selectedHotbarIndex));
+}
+
+function stopMining(): void {
+  miningHeld = false;
+  miningKey = '';
+  miningElapsed = 0;
+  miningLastSound = 0;
+  miningBlockedKey = '';
+  miningMessageKey = '';
+  miningProgressBar.hidden = true;
+  miningProgressFill.style.width = '0%';
+  miningProgressValue.textContent = '0%';
+  miningProgressBar.setAttribute('aria-valuenow', '0');
+  miningFeedback?.hideCracks();
+  miningFeedback?.setMining(false);
+}
+
+function advanceMining(delta: number): void {
+  if (!miningHeld || state !== 'playing' || !world || !player || !progress || !currentTarget) {
+    if (miningHeld && !currentTarget) clearMiningAttempt();
+    miningFeedback?.setMining(false);
+    return;
+  }
+  const target = currentTarget;
+  const selected = progress.selectedItem(selectedHotbarIndex);
+  const key = `${target.x},${target.y},${target.z}:${target.id}:${selected ?? 'hand'}`;
+  if (key !== miningKey) {
+    miningKey = key;
+    miningElapsed = 0;
+    miningLastSound = 0;
+    miningBlockedKey = '';
+    miningMessageKey = '';
+  }
+  if (target.y <= 0) {
+    if (miningMessageKey !== key) showToast('基岩不可破坏。');
+    miningMessageKey = key;
+    clearMiningAttempt(false);
+    return;
+  }
+  if (progress.mode === 'survival' && !canMineOre(target.id, selected)) {
+    if (miningBlockedKey !== key) showToast(target.id === 11 ? '赤铜矿需要石镐采集。' : '煤晶矿需要木镐或更好的工具。');
+    miningBlockedKey = key;
+    clearMiningAttempt(false);
+    return;
+  }
+  const drop = itemDrop(target.id);
+  if (progress.mode === 'survival' && drop && progress.count(drop.item) + drop.amount > 64) {
+    if (miningMessageKey !== key) showToast(`${itemName(drop.item)}已达到堆叠上限。`);
+    miningMessageKey = key;
+    clearMiningAttempt(false);
+    return;
+  }
+  miningElapsed += delta;
+  const duration = miningDuration(target.id, selected, progress.mode);
+  const ratio = Math.min(1, miningElapsed / duration);
+  miningProgressBar.hidden = false;
+  miningProgressFill.style.width = `${ratio * 100}%`;
+  miningProgressValue.textContent = `${Math.floor(ratio * 100)}%`;
+  miningProgressBar.setAttribute('aria-valuenow', String(Math.floor(ratio * 100)));
+  miningFeedback?.showCracks(target, Math.min(9, Math.floor(ratio * 10)));
+  miningFeedback?.setMining(true, miningElapsed / duration);
+  if (miningElapsed - miningLastSound >= miningSoundInterval(selected)) {
+    miningSounds.play(target.id, selected);
+    miningLastSound = miningElapsed;
+  }
+  if (ratio < 1) return;
+
+  const mined = { ...target };
+  if (!world.setBlock(mined.x, mined.y, mined.z, 0)) { clearMiningAttempt(); return; }
+  miningSounds.play(mined.id, selected, true);
+  miningFeedback?.burst(mined, mined.id);
+  if (progress.mode === 'survival' && drop) progress.add(drop.item, drop.amount);
+  if (progress.mode === 'survival' && selected?.startsWith('tool:') && !progress.useTool(selected)) showToast(`${itemName(selected)}已损坏。`);
+  miningKey = '';
+  miningElapsed = 0;
+  miningLastSound = 0;
+  miningProgressBar.hidden = true;
+  miningProgressFill.style.width = '0%';
+  miningProgressValue.textContent = '0%';
+  miningProgressBar.setAttribute('aria-valuenow', '0');
+  miningFeedback?.hideCracks();
+  buildHotbar();
+  updateSurvivalHud();
+  saveGame(false);
+}
+
+function clearMiningAttempt(resetKey = true): void {
+  miningElapsed = 0;
+  miningLastSound = 0;
+  if (resetKey) miningKey = '';
+  miningProgressBar.hidden = true;
+  miningProgressFill.style.width = '0%';
+  miningProgressValue.textContent = '0%';
+  miningProgressBar.setAttribute('aria-valuenow', '0');
+  miningFeedback?.hideCracks();
+  miningFeedback?.setMining(false);
 }
 
 function updateDaylight(time: number): void {
@@ -624,6 +732,7 @@ function animate(now: number): void {
     const diedFromHunger = progress?.updateNeeds(delta, Math.hypot(player.velocity.x, player.velocity.z) > 0.4) ?? false;
     if (fallDamage > 0 && progress?.mode === 'survival' && !diedFromFall) showToast(`坠落受伤：-${fallDamage} 生命。`);
     if ((diedFromFall || diedFromHunger) && progress && world) {
+      stopMining();
       progress.respawn();
       player.position.set(8.5, world.topSolidY(8, 8) + 1, 8.5);
       player.velocity.set(0, 0, 0);
@@ -637,6 +746,7 @@ function animate(now: number): void {
     if (chunk !== lastChunk) { lastChunk = chunk; world.loadAround(player.position); }
     wildlife?.update(player.position, delta, elapsed);
     updateTarget();
+    advanceMining(delta);
     updateDaylight(elapsed);
     if (now - lastHudUpdate > 180) {
       coordinateLabel.textContent = `X ${Math.floor(player.position.x)} · Y ${Math.floor(player.position.y)} · Z ${Math.floor(player.position.z)}`;
@@ -646,6 +756,7 @@ function animate(now: number): void {
     if (Math.floor(elapsed) !== Math.floor(elapsed - delta) && Math.floor(elapsed) % 18 === 0) saveGame(false);
   } else {
     updateTarget();
+    advanceMining(delta);
     updateDaylight(elapsed);
   }
   renderer.render(scene, camera);
@@ -739,18 +850,31 @@ function attachEvents(): void {
     sensitivityValue.textContent = `${sensitivity.toFixed(1)}×`;
     storeSensitivity(sensitivity);
   });
+  soundVolumeInput.addEventListener('input', () => {
+    const volume = Number(soundVolumeInput.value);
+    miningSounds.setVolume(volume);
+    soundVolumeValue.textContent = `${Math.round(volume * 100)}%`;
+    storeSoundVolume(volume);
+  });
   sensitivityInput.value = String(sensitivity);
   sensitivityValue.textContent = `${sensitivity.toFixed(1)}×`;
+  soundVolumeInput.value = String(readSoundVolume());
+  soundVolumeValue.textContent = `${Math.round(readSoundVolume() * 100)}%`;
   seedInput.value = randomSeed();
 
   canvas.addEventListener('click', () => { if (state === 'playing' && document.pointerLockElement !== canvas && pointerLockAvailable) requestPointerLock(); });
-  canvas.addEventListener('mousedown', (event) => { if (state === 'playing' && document.pointerLockElement === canvas) interact(event.button); });
+  canvas.addEventListener('mousedown', (event) => {
+    if (state !== 'playing' || document.pointerLockElement !== canvas) return;
+    if (event.button === 0) startMining();
+    else interact(event.button);
+  });
   canvas.addEventListener('pointerdown', (event) => {
     if (state !== 'playing' || document.pointerLockElement === canvas) return;
     fallbackPointerId = event.pointerId;
     fallbackPointerX = event.clientX;
     fallbackPointerY = event.clientY;
     fallbackPointerDistance = 0;
+    if (event.button === 0) startMining();
     if (event.isTrusted) canvas.setPointerCapture(event.pointerId);
   });
   document.addEventListener('pointermove', (event) => {
@@ -765,10 +889,12 @@ function attachEvents(): void {
   });
   canvas.addEventListener('pointerup', (event) => {
     if (fallbackPointerId !== event.pointerId) return;
-    if (fallbackPointerDistance < 8) interact(event.button);
+    if (event.button === 0) stopMining();
+    else if (fallbackPointerDistance < 8) interact(event.button);
     fallbackPointerId = null;
   });
-  canvas.addEventListener('pointercancel', () => { fallbackPointerId = null; });
+  canvas.addEventListener('pointercancel', () => { fallbackPointerId = null; stopMining(); });
+  document.addEventListener('mouseup', (event) => { if (event.button === 0 && document.pointerLockElement === canvas) stopMining(); });
   document.addEventListener('contextmenu', (event) => event.preventDefault());
   // Pointer-lock motion is handled with the fallback pointer-drag listener above.
   document.addEventListener('pointerlockchange', () => {
@@ -808,7 +934,7 @@ function attachEvents(): void {
     keys.add(event.code);
   });
   document.addEventListener('keyup', (event) => keys.delete(event.code));
-  window.addEventListener('blur', () => keys.clear());
+  window.addEventListener('blur', () => { keys.clear(); stopMining(); });
   window.addEventListener('wheel', (event) => {
     if (state === 'playing') selectHotbar(selectedHotbarIndex + (event.deltaY > 0 ? 1 : -1));
   }, { passive: true });

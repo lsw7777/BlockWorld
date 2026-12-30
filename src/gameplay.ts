@@ -1,7 +1,7 @@
 import type { BlockId } from './blocks.ts';
 
 export type GameMode = 'creative' | 'survival';
-export type ItemId = `block:${BlockId}` | 'coal' | 'copper' | 'stick' | 'berry' | 'berry-tart' | 'tool:wood-pickaxe' | 'tool:stone-pickaxe' | 'tool:wood-axe' | 'tool:stone-axe';
+export type ItemId = `block:${BlockId}` | 'coal' | 'copper' | 'stick' | 'berry' | 'berry-tart' | 'tool:wood-pickaxe' | 'tool:stone-pickaxe' | 'tool:wood-axe' | 'tool:stone-axe' | 'tool:wood-shovel' | 'tool:stone-shovel' | 'tool:wood-sword' | 'tool:stone-sword';
 
 export interface Recipe {
   id: string;
@@ -26,6 +26,10 @@ export const RECIPES: Recipe[] = [
   { id: 'stone-pickaxe', name: '石镐', ingredients: { 'block:3': 3, stick: 2 }, output: 'tool:stone-pickaxe', amount: 1, description: '可采集煤晶与赤铜矿石，耐久 112。' },
   { id: 'wood-axe', name: '木斧', ingredients: { 'block:5': 2, stick: 2 }, output: 'tool:wood-axe', amount: 1, description: '伐木工具，耐久 48。' },
   { id: 'stone-axe', name: '石斧', ingredients: { 'block:3': 3, stick: 2 }, output: 'tool:stone-axe', amount: 1, description: '耐用伐木工具，耐久 112。' },
+  { id: 'wood-shovel', name: '木铲', ingredients: { 'block:5': 1, stick: 2 }, output: 'tool:wood-shovel', amount: 1, description: '挖掘泥土与沙砾更快，耐久 59。' },
+  { id: 'stone-shovel', name: '石铲', ingredients: { 'block:3': 1, stick: 2 }, output: 'tool:stone-shovel', amount: 1, description: '耐用挖掘工具，耐久 131。' },
+  { id: 'wood-sword', name: '木剑', ingredients: { 'block:5': 2, stick: 1 }, output: 'tool:wood-sword', amount: 1, description: '挥击轻快，清理树叶更有效，耐久 59。' },
+  { id: 'stone-sword', name: '石剑', ingredients: { 'block:3': 2, stick: 1 }, output: 'tool:stone-sword', amount: 1, description: '挥击稳定，清理树叶更有效，耐久 131。' },
   { id: 'berry-tart', name: '莓果馅饼', ingredients: { berry: 3 }, output: 'berry-tart', amount: 1, description: '食用后恢复 6 点饥饿值。' },
 ];
 
@@ -46,11 +50,13 @@ function maxStack(item: ItemId): number {
 function durabilityFor(item: ItemId): number {
   if (item === 'tool:wood-pickaxe' || item === 'tool:wood-axe') return 48;
   if (item === 'tool:stone-pickaxe' || item === 'tool:stone-axe') return 112;
+  if (item === 'tool:wood-shovel' || item === 'tool:wood-sword') return 59;
+  if (item === 'tool:stone-shovel' || item === 'tool:stone-sword') return 131;
   return 0;
 }
 
 function validItem(value: string): value is ItemId {
-  return /^(block:(?:[1-9]|1[0-2])|coal|copper|stick|berry|berry-tart|tool:(?:wood|stone)-(?:pickaxe|axe))$/.test(value);
+  return /^(block:(?:[1-9]|1[0-2])|coal|copper|stick|berry|berry-tart|tool:(?:wood|stone)-(?:pickaxe|axe|shovel|sword))$/.test(value);
 }
 
 export class PlayerProgress {
@@ -224,6 +230,7 @@ export function itemLabel(item: ItemId): string {
   const names: Partial<Record<ItemId, string>> = {
     coal: '煤晶', copper: '赤铜矿', stick: '木棍', berry: '野莓', 'berry-tart': '莓果馅饼',
     'tool:wood-pickaxe': '木镐', 'tool:stone-pickaxe': '石镐', 'tool:wood-axe': '木斧', 'tool:stone-axe': '石斧',
+    'tool:wood-shovel': '木铲', 'tool:stone-shovel': '石铲', 'tool:wood-sword': '木剑', 'tool:stone-sword': '石剑',
   };
   return names[item] ?? item;
 }
