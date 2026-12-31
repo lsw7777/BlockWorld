@@ -8,6 +8,15 @@ export interface SavedPlayer {
   pitch: number;
 }
 
+export interface SavedCreature {
+  species: 'field-hare' | 'meadow-deer' | 'dune-goat';
+  x: number;
+  z: number;
+  health: number;
+  tamed: boolean;
+  alive?: boolean;
+}
+
 export interface SavedWorld {
   version: 1 | 2;
   seed: string;
@@ -15,7 +24,8 @@ export interface SavedWorld {
   edits: Record<string, Record<string, number>>;
   mode?: GameMode;
   progress?: ProgressSave;
-  creatures?: Record<string, { species: 'field-hare' | 'meadow-deer' | 'dune-goat'; x: number; z: number; health: number; tamed: boolean }>;
+  worldTime?: number;
+  creatures?: Record<string, SavedCreature>;
 }
 
 export interface WorldSummary {
@@ -53,6 +63,7 @@ function isSavedWorld(value: unknown): value is SavedWorld {
   const player = value.player;
   if (![player.x, player.y, player.z, player.yaw, player.pitch].every(Number.isFinite)) return false;
   if (value.mode !== undefined && value.mode !== 'creative' && value.mode !== 'survival') return false;
+  if (value.worldTime !== undefined && (!Number.isFinite(value.worldTime) || Number(value.worldTime) < 0)) return false;
   if (value.progress !== undefined) {
     if (!isObject(value.progress)) return false;
     const progress = value.progress;
@@ -65,7 +76,8 @@ function isSavedWorld(value: unknown): value is SavedWorld {
     for (const creature of Object.values(value.creatures)) {
       if (!isObject(creature) || !['field-hare', 'meadow-deer', 'dune-goat'].includes(String(creature.species))
         || !Number.isFinite(creature.x) || !Number.isFinite(creature.z)
-        || !Number.isFinite(creature.health) || typeof creature.tamed !== 'boolean') return false;
+        || !Number.isFinite(creature.health) || Number(creature.health) < 0
+        || typeof creature.tamed !== 'boolean' || (creature.alive !== undefined && typeof creature.alive !== 'boolean')) return false;
     }
   }
   return true;

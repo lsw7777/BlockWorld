@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { BLOCKS, createBlockMaterials, type BlockId } from './blocks.ts';
 import { blockIdFromItem, canMineOre, itemDrop, itemLabel, PlayerProgress, RECIPES, type ItemId } from './gameplay.ts';
 import { WorldStorage, type SavedWorld } from './storage.ts';
-import { Wildlife, type CreatureState, type CreatureTarget } from './creatures.ts';
+import { Wildlife, type CreatureTarget } from './creatures.ts';
 import { MiningFeedback, type MiningTargetView } from './mining-feedback.ts';
 import { miningDuration, miningSoundInterval } from './mining.ts';
 import { MiningSounds, readSoundVolume, storeSoundVolume } from './sound.ts';
@@ -460,11 +460,11 @@ function startWorld(seed: string, saved?: SavedWorld, worldId?: string): void {
         player.velocity.set(0, 0, 0);
       }
       world.loadAround(player.position);
-      wildlife = new Wildlife(scene, world, saved?.creatures as Record<string, CreatureState> | undefined);
+      wildlife = new Wildlife(scene, world, saved?.creatures);
       stopMining();
       lastChunk = '';
       lastHudUpdate = 0;
-      elapsed = 0;
+      elapsed = saved?.worldTime ?? 0;
       worldSeedLabel.textContent = `种子 ${seed}`;
       modeLabel.textContent = progress.mode === 'survival' ? '生存模式' : '创造模式';
       updateSurvivalHud();
@@ -499,6 +499,7 @@ function saveGame(notify = false): boolean {
     progress: progress?.toJSON(),
     player: { x: player.position.x, y: player.position.y, z: player.position.z, yaw: player.yaw, pitch: player.pitch },
     edits: world.serializeEdits(),
+    worldTime: elapsed,
     creatures: wildlife?.serializeStates() ?? {},
   };
   try {

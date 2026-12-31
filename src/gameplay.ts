@@ -196,6 +196,7 @@ export class PlayerProgress {
     const nutrition = item === 'berry' ? 3 : item === 'raw-meat' ? 3 : item === 'cooked-meat' ? 7 : item === 'berry-tart' ? 6 : 0;
     if (!item || nutrition === 0 || !this.remove(item, 1)) return 0;
     this.hunger = Math.min(20, this.hunger + nutrition);
+    if (this.hunger > 0) this.hungerClock = 0;
     return nutrition;
   }
 
@@ -207,8 +208,8 @@ export class PlayerProgress {
 
   updateNeeds(delta: number, moving: boolean): boolean {
     if (this.mode === 'creative') return false;
-    this.hungerClock += delta;
     this.hunger = Math.max(0, this.hunger - delta * (moving ? 0.012 : 0.004));
+    this.hungerClock = this.hunger <= 0 ? this.hungerClock + delta : 0;
     if (this.hunger >= 18 && this.health < 20) {
       this.recoveryClock += delta;
       if (this.recoveryClock >= 12) {

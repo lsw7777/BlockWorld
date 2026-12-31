@@ -27,6 +27,7 @@ export interface CreatureState {
   z: number;
   health: number;
   tamed: boolean;
+  alive?: boolean;
 }
 
 interface SpeciesProfile {
@@ -104,19 +105,13 @@ export class Wildlife {
   constructor(scene: THREE.Scene, world: VoxelWorld, savedStates: Record<string, CreatureState> = {}) {
     this.scene = scene;
     this.world = world;
-    this.savedStates = savedStates;
+    this.savedStates = { ...savedStates };
   }
 
   serializeStates(): Record<string, CreatureState> {
-    const result: Record<string, CreatureState> = {};
+    const result: Record<string, CreatureState> = { ...this.savedStates };
     for (const [id, animal] of this.animals) {
-      result[id] = {
-        species: animal.species,
-        x: animal.group.position.x,
-        z: animal.group.position.z,
-        health: animal.health,
-        tamed: animal.tamed,
-      };
+      result[id] = this.serializeAnimal(animal);
     }
     return result;
   }
@@ -148,7 +143,11 @@ export class Wildlife {
     const profile = SPECIES[animal.species];
     animal.health = Math.max(0, animal.health - damage);
     animal.group.scale.setScalar(animal.health > 0 ? 1.08 : 1);
-    if (animal.health > 0) return { name: profile.name, killed: false, meat: 0 };
+    if (animal.health > 0) {
+      this.savedStates[id] = this.serializeAnimal(animal);
+      return { name: profile.name, killed: false, meat: 0 };
+    }
+    this.savedStates[id] = { ...this.serializeAnimal(animal), alive: false };
     this.scene.remove(animal.group);
     this.animals.delete(id);
     return { name: profile.name, killed: true, meat: profile.meat };
@@ -182,23 +181,35 @@ export class Wildlife {
   private refresh(playerPosition: THREE.Vector3): void {
     const centerX = Math.floor(playerPosition.x / CHUNK_SIZE);
     const centerZ = Math.floor(playerPosition.z / CHUNK_SIZE);
-    const candidates = animalSpawns(this.world.seed, centerX, centerZ);
-    const active = new Set(candidates.map((spawn) => spawn.id));
+    const candidates = new Map(animalSpawns(this.world.seed, centerX, centerZ).map((spawn) => [spawn.id, spawn]));
+    for (const [id, saved] of Object.entries(this.savedStates)) {
+      if (saved.alive === false || !saved.tamed
+        || Math.abs(Math.floor(saved.x / CHUNK_SIZE) - centerX) > 1
+        || Math.abs(Math.floor(saved.z / CHUNK_SIZE) - centerZ) > 1) continue;
+      const [spawnX, spawnZ] = id.split(',').map(Number);
+      if (!Number.isInteger(spawnX) || !Number.isInteger(spawnZ)) continue;
+      const spawn = animalSpawns(this.world.seed, spawnX, spawnZ, 0).find((entry) => entry.id === id);
+      if (spawn) candidates.set(id, spawn);
+    }
+    const active = new Set(candidates.keys());
     for (const [id, animal] of this.animals) {
       if (!active.has(id)) {
+        if (animal.tamed || animal.health < SPECIES[animal.species].health) {
+          this.savedStates[id] = this.serializeAnimal(animal);
+        }
         this.scene.remove(animal.group);
         this.animals.delete(id);
       }
     }
-    for (const spawn of candidates) {
-      if (this.animals.has(spawn.id)) continue;
-      const x = Math.floor(spawn.x);
-      const z = Math.floor(spawn.z);
+    for (const spawn of candidates.values()) {
+      if (this.animals.has(spawn.id) || this.savedStates[spawn.id]?.alive === false) continue;
+      const saved = this.savedStates[spawn.id];
+      const x = Math.floor(saved?.tamed ? saved.x : spawn.x);
+      const z = Math.floor(saved?.tamed ? saved.z : spawn.z);
       const y = this.world.topSolidY(x, z);
       if (y <= 0 || this.world.biomeAt(x, z) === '赤岩沙丘' && this.world.getBlock(x, y, z) === 9) continue;
       const species = animalSpeciesFor(spawn, this.world.biomeAt(x, z));
       const animal = this.createAnimal(spawn, species, y + 1);
-      const saved = this.savedStates[spawn.id];
       if (saved && saved.species === species
         && Number.isFinite(saved.x) && Number.isFinite(saved.z)
         && Number.isFinite(saved.health) && saved.health > 0 && saved.health <= SPECIES[species].health) {
@@ -210,6 +221,17 @@ export class Wildlife {
       this.animals.set(spawn.id, animal);
       this.scene.add(animal.group);
     }
+  }
+
+  private serializeAnimal(animal: Animal): CreatureState {
+    return {
+      species: animal.species,
+      x: animal.group.position.x,
+      z: animal.group.position.z,
+      health: animal.health,
+      tamed: animal.tamed,
+      alive: true,
+    };
   }
 
   private createAnimal(spawn: AnimalSpawn, species: AnimalSpecies, groundY: number): Animal {

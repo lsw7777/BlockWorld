@@ -43,6 +43,27 @@ test('food restores hunger while creative mode ignores needs', () => {
   assert.equal(creative.damage(12), false);
   assert.equal(creative.health, health);
 });
+
+test('starvation damage waits a full interval after hunger reaches zero', () => {
+  const progress = new PlayerProgress('survival');
+  progress.hunger = 0.001;
+  assert.equal(progress.updateNeeds(0.05, false), false);
+  assert.equal(progress.updateNeeds(8.9, false), false);
+  assert.equal(progress.health, 20);
+  assert.equal(progress.updateNeeds(0.09, false), false);
+  assert.equal(progress.updateNeeds(0.02, false), false);
+  assert.equal(progress.health, 19);
+
+  progress.updateNeeds(8.5, false);
+  progress.add('berry');
+  progress.assignHotbar(5, 'berry');
+  assert.equal(progress.eatSelected(5), 3);
+  progress.hunger = 0;
+  assert.equal(progress.updateNeeds(8.9, false), false);
+  assert.equal(progress.health, 19);
+  assert.equal(progress.updateNeeds(0.2, false), false);
+  assert.equal(progress.health, 18);
+});
 test('respawn restores needs, drops half the stacks, and clears emptied hotbar slots', () => {
   const progress = new PlayerProgress('survival');
   progress.add('berry');

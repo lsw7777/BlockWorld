@@ -50,6 +50,13 @@ test('world JSON round-trips and rejects malformed payloads', () => {
   assert.throws(() => worlds.importJSON('{"version":9}'), /结构无效/);
 });
 
+test('world time is preserved and invalid elapsed time is rejected', () => {
+  const worlds = new WorldStorage(new MemoryStorage());
+  const id = worlds.create('时间测试', { ...sample, worldTime: 123.5 });
+  assert.equal(worlds.load(id).worldTime, 123.5);
+  assert.throws(() => worlds.create('无效时间', { ...sample, worldTime: -1 }), /结构无效/);
+});
+
 test('a corrupt catalog is preserved and does not silently reset', () => {
   const storage = new MemoryStorage();
   storage.setItem('blockworld.worlds.v1', '{broken');
