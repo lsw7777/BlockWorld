@@ -109,6 +109,13 @@ function isDesert(x: number, z: number, seed: number): boolean {
   return valueNoise(x, z, 128, seed + 7013) > 0.67;
 }
 
+export function rareStructureAt(x: number, z: number, seed: string): boolean {
+  if (!/^-?\d+$/.test(String(x)) || !/^-?\d+$/.test(String(z))) return false;
+  const seedValue = hashText(seed);
+  if (isDesert(x, z, seedValue) || terrainHeight(x, z, seedValue) <= SEA_LEVEL + 1) return false;
+  return hash2(x, z, seedValue + 46021) < 0.02;
+}
+
 function terrainHeight(x: number, z: number, seed: number): number {
   const broad = (valueNoise(x, z, 46, seed) - 0.5) * 17;
   const hills = (valueNoise(x, z, 19, seed + 91) - 0.5) * 8;
@@ -236,6 +243,25 @@ export class VoxelWorld {
           && hash2(worldX, worldZ, this.seedValue + 1201) < 0.0065) {
           this.addTree(chunk, localX, localZ, height, worldX, worldZ);
         }
+      }
+    }
+
+    if (rareStructureAt(originX + 8, originZ + 8, this.seed)) {
+      const centerX = 8;
+      const centerZ = 8;
+      const ground = terrainHeight(originX + centerX, originZ + centerZ, this.seedValue);
+      if (ground > SEA_LEVEL + 1 && !isDesert(originX + centerX, originZ + centerZ, this.seedValue)) {
+        for (let dx = -2; dx <= 2; dx += 1) {
+          for (let dz = -2; dz <= 2; dz += 1) {
+            if (Math.abs(dx) + Math.abs(dz) !== 3) continue;
+            const lx = centerX + dx;
+            const lz = centerZ + dz;
+            if (lx < 0 || lx >= CHUNK_SIZE || lz < 0 || lz >= CHUNK_SIZE) continue;
+            const localGround = terrainHeight(originX + lx, originZ + lz, this.seedValue);
+            chunk.blocks.set(localKey(lx, localGround + 1, lz), 7);
+          }
+        }
+        chunk.blocks.set(localKey(centerX, ground + 1, centerZ), 12);
       }
     }
 

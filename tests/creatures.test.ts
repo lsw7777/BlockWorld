@@ -33,6 +33,7 @@ test('nearby berries tame a creature and hunting yields species-specific meat', 
   const scene = new THREE.Scene();
   const world = new VoxelWorld(scene, materials, seed, undefined, 2);
   let wildlife: Wildlife | undefined;
+  let restoredWildlife: Wildlife | undefined;
   try {
     world.loadAround(new THREE.Vector3(8, 0, 8));
     const spawn = candidateSpawns.find((entry) => world.topSolidY(Math.floor(entry.x), Math.floor(entry.z)) > 0);
@@ -44,10 +45,16 @@ test('nearby berries tame a creature and hunting yields species-specific meat', 
     const tamed = wildlife.feedNearest(player);
     assert.ok(tamed);
     assert.equal(wildlife.feedNearest(player), null);
+    const states = wildlife.serializeStates();
+    assert.ok(Object.values(states).some((state) => state.tamed));
+    restoredWildlife = new Wildlife(scene, world, states);
+    restoredWildlife.update(player, 2.5, 0);
+    assert.equal(restoredWildlife.feedNearest(player), null);
     const hit = wildlife.hurt(spawn.id, 99);
     assert.ok(hit?.killed);
     assert.equal(hit?.meat, spawn.species === 'field-hare' ? 1 : 2);
   } finally {
+    restoredWildlife?.dispose();
     wildlife?.dispose();
     world.dispose();
     materials.forEach((material) => material.dispose());

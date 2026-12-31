@@ -150,3 +150,36 @@ test('campfire crafting gates roasting and cooked meat restores more hunger', ()
   assert.equal(restored.hunger, 13);
   assert.equal(restored.count('cooked-meat'), 0);
 });
+
+test('restoration recovers missing tool durability and tool stacks remain singular', () => {
+  const progress = new PlayerProgress('survival');
+  progress.add('tool:stone-pickaxe', 4);
+  assert.equal(progress.count('tool:stone-pickaxe'), 1);
+  progress.durability = {};
+  progress.assignHotbar(5, 'tool:stone-pickaxe');
+  const restored = new PlayerProgress('survival', progress.toJSON());
+  assert.equal(restored.durability['tool:stone-pickaxe'], 112);
+});
+
+test('respawn removes tool durability that belongs to dropped tool stacks', () => {
+  const progress = new PlayerProgress('survival');
+  progress.add('tool:stone-pickaxe');
+  progress.durability['tool:stone-pickaxe'] = 80;
+  progress.assignHotbar(5, 'tool:stone-pickaxe');
+  progress.respawn();
+  assert.equal(progress.count('tool:stone-pickaxe'), 0);
+  assert.equal(progress.durability['tool:stone-pickaxe'], undefined);
+  assert.equal(progress.selectedItem(5), null);
+});
+
+test('berry tart can be crafted and restores hunger', () => {
+  const progress = new PlayerProgress('survival');
+  progress.add('berry', 3);
+  const recipe = RECIPES.find((entry) => entry.id === 'berry-tart');
+  assert.ok(recipe);
+  assert.equal(progress.craft('berry-tart')?.output, 'berry-tart');
+  progress.assignHotbar(5, 'berry-tart');
+  progress.hunger = 7;
+  assert.equal(progress.eatSelected(5), 6);
+  assert.equal(progress.hunger, 13);
+});

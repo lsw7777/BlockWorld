@@ -57,3 +57,28 @@ test('a corrupt catalog is preserved and does not silently reset', () => {
   assert.throws(() => worlds.list(), /已损坏/);
   assert.equal(storage.getItem('blockworld.worlds.v1'), '{broken');
 });
+
+test('catalog backup round-trips and malformed restore does not replace the catalog', () => {
+  const storage = new MemoryStorage();
+  const worlds = new WorldStorage(storage);
+  worlds.create('备份世界一', sample);
+  worlds.create('备份世界二', { ...sample, seed: 'BACKUP-TWO' });
+  const backup = worlds.exportCatalogJSON();
+  const replacement = new WorldStorage(new MemoryStorage());
+  assert.equal(replacement.importCatalogJSON(backup), 2);
+  assert.equal(replacement.list().length, 2);
+  assert.throws(() => replacement.importCatalogJSON('{"format":"blockworld-worlds","version":1,"worlds":[{"id":"duplicate"}]}'), /无效条目/);
+  assert.equal(replacement.list().length, 2);
+  assert.throws(() => replacement.importCatalogJSON('{"format":"blockworld-worlds","version":1,"worlds":"bad"}'), /格式无效/);
+});
+
+test('failed catalog restore preserves the original worlds and corrupt save remains unreadable', () => {
+  const storage = new MemoryStorage();
+  const worlds = new WorldStorage(storage);
+  const originalId = worlds.create('原始世界', sample);
+  assert.throws(() => worlds.importCatalogJSON('{"broken":true}'), /备份格式无效/);
+  assert.deepEqual(worlds.load(originalId), sample);
+  assert.throws(() => worlds.importCatalogJSON('{"format":"blockworld-worlds","version":1,"worlds":[{"id":"bad","name":"坏档","seed":"X","createdAt":1,"updatedAt":1,"save":{"version":9}}]}'), /无效条目|结构无效/);
+  assert.equal(worlds.list().length, 1);
+  assert.equal(worlds.list()[0].name, '原始世界');
+});

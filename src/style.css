@@ -136,6 +136,8 @@ kbd { padding: 3px 5px; border: 1px solid rgba(213, 230, 211, .2); border-radius
 .world-actions button:hover { border-color: rgba(193, 228, 154, .35); color: #d7e8b8; }
 .empty-world-list { padding: 9px 5px; color: #829187; font-size: 9px; }
 .import-world-button { min-height: 35px; margin-top: 6px; padding: 0 10px; }.mode-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-top: 18px; }
+.world-directory-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
+.world-directory-actions button { min-height: 32px; padding: 0 8px; font-size: 9px; }
 .mode-switch label { display: flex; align-items: flex-start; gap: 8px; min-height: 58px; padding: 10px 9px; border: 1px solid rgba(202, 222, 207, .15); background: rgba(7, 14, 15, .26); cursor: pointer; transition: border-color .16s, background .16s; }
 .mode-switch label:has(input:checked) { border-color: rgba(193, 228, 154, .7); background: rgba(145, 201, 172, .09); }
 .mode-switch input { margin: 3px 0 0; accent-color: #c1e49a; }

@@ -15,6 +15,7 @@ export interface SavedWorld {
   edits: Record<string, Record<string, number>>;
   mode?: GameMode;
   progress?: ProgressSave;
+  creatures?: Record<string, { species: 'field-hare' | 'meadow-deer' | 'dune-goat'; x: number; z: number; health: number; tamed: boolean }>;
 }
 
 export interface WorldSummary {
@@ -52,7 +53,22 @@ function isSavedWorld(value: unknown): value is SavedWorld {
   const player = value.player;
   if (![player.x, player.y, player.z, player.yaw, player.pitch].every(Number.isFinite)) return false;
   if (value.mode !== undefined && value.mode !== 'creative' && value.mode !== 'survival') return false;
-  return value.progress === undefined || isObject(value.progress);
+  if (value.progress !== undefined) {
+    if (!isObject(value.progress)) return false;
+    const progress = value.progress;
+    if (!Number.isFinite(progress.health) || !Number.isFinite(progress.hunger)
+      || !isObject(progress.inventory) || !Array.isArray(progress.hotbar) || progress.hotbar.length !== 9
+      || !isObject(progress.durability)) return false;
+  }
+  if (value.creatures !== undefined) {
+    if (!isObject(value.creatures)) return false;
+    for (const creature of Object.values(value.creatures)) {
+      if (!isObject(creature) || !['field-hare', 'meadow-deer', 'dune-goat'].includes(String(creature.species))
+        || !Number.isFinite(creature.x) || !Number.isFinite(creature.z)
+        || !Number.isFinite(creature.health) || typeof creature.tamed !== 'boolean') return false;
+    }
+  }
+  return true;
 }
 
 function cleanName(value: string): string {
@@ -125,6 +141,44 @@ export class WorldStorage {
 
   exportJSON(id: string): string {
     return JSON.stringify({ format: 'blockworld-world', version: 1, world: this.load(id) }, null, 2);
+  }
+
+  exportCatalogJSON(): string {
+    return JSON.stringify({ format: 'blockworld-worlds', version: 1, worlds: this.readCatalog().worlds }, null, 2);
+  }
+
+  importCatalogJSON(raw: string): number {
+    let data: unknown;
+    try {
+      data = JSON.parse(raw);
+    } catch (error) {
+      throw new Error('备份文件不是有效的 JSON。', { cause: error });
+    }
+    if (!isObject(data) || data.format !== 'blockworld-worlds' || data.version !== 1 || !Array.isArray(data.worlds)) {
+      throw new Error('世界目录备份格式无效或版本不受支持。');
+    }
+    const worlds: WorldEntry[] = data.worlds.map((value) => {
+      if (!isObject(value) || typeof value.id !== 'string' || !value.id
+        || typeof value.name !== 'string' || typeof value.seed !== 'string'
+        || !Number.isFinite(value.createdAt) || !Number.isFinite(value.updatedAt)) {
+        throw new Error('世界目录备份包含无效条目。');
+      }
+      const name = cleanName(value.name);
+      this.assertSave(value.save);
+      return {
+        id: value.id,
+        name,
+        seed: value.seed,
+        createdAt: value.createdAt as number,
+        updatedAt: value.updatedAt as number,
+        save: structuredClone(value.save),
+      };
+    });
+    const ids = new Set(worlds.map((world) => world.id));
+    if (ids.size !== worlds.length) throw new Error('世界目录备份包含重复的存档编号。');
+    const catalog: Catalog = { version: 1, worlds };
+    this.writeCatalog(catalog);
+    return worlds.length;
   }
 
   importJSON(raw: string, name?: string): string {
