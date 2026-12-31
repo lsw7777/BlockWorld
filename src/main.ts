@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { BLOCKS, createBlockMaterials, type BlockId } from './blocks.ts';
 import { blockIdFromItem, canMineOre, itemDrop, itemLabel, PlayerProgress, RECIPES, type ItemId } from './gameplay.ts';
 import { WorldStorage, type SavedWorld } from './storage.ts';
-import { Wildlife, type CreatureTarget } from './creatures.ts';
+import { Wildlife, type CreatureState, type CreatureTarget } from './creatures.ts';
 import { MiningFeedback, type MiningTargetView } from './mining-feedback.ts';
 import { miningDuration, miningSoundInterval } from './mining.ts';
 import { MiningSounds, readSoundVolume, storeSoundVolume } from './sound.ts';
@@ -40,6 +40,7 @@ const createButton = element<HTMLButtonElement>('create-world-button');
 const worldList = element<HTMLElement>('world-list');
 const worldCount = element<HTMLElement>('world-count');
 const importWorldInput = element<HTMLInputElement>('import-world-input');
+const restoreWorldsInput = element<HTMLInputElement>('restore-worlds-input');
 const saveNotice = element<HTMLElement>('save-notice');
 const coordinateLabel = element<HTMLElement>('coordinate-label');
 const worldSeedLabel = element<HTMLElement>('world-seed-label');
@@ -459,7 +460,7 @@ function startWorld(seed: string, saved?: SavedWorld, worldId?: string): void {
         player.velocity.set(0, 0, 0);
       }
       world.loadAround(player.position);
-      wildlife = new Wildlife(scene, world);
+      wildlife = new Wildlife(scene, world, saved?.creatures as Record<string, CreatureState> | undefined);
       stopMining();
       lastChunk = '';
       lastHudUpdate = 0;
@@ -498,6 +499,7 @@ function saveGame(notify = false): boolean {
     progress: progress?.toJSON(),
     player: { x: player.position.x, y: player.position.y, z: player.position.z, yaw: player.yaw, pitch: player.pitch },
     edits: world.serializeEdits(),
+    creatures: wildlife?.serializeStates() ?? {},
   };
   try {
     const storage = getWorldStorage();
@@ -883,6 +885,39 @@ function attachEvents(): void {
       console.error('导入世界存档失败。', error);
     } finally {
       importWorldInput.value = '';
+    }
+  });
+  element<HTMLButtonElement>('backup-worlds-button').addEventListener('click', () => {
+    try {
+      const file = new Blob([getWorldStorage().exportCatalogJSON()], { type: 'application/json' });
+      const url = URL.createObjectURL(file);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `BlockWorld-世界备份-${new Date().toISOString().slice(0, 10)}.json`;
+      link.click();
+      URL.revokeObjectURL(url);
+      showToast('全部世界目录已导出为备份文件。');
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '未知存档错误';
+      showToast(`备份失败：${message}`);
+    }
+  });
+  element<HTMLButtonElement>('restore-worlds-button').addEventListener('click', () => restoreWorldsInput.click());
+  restoreWorldsInput.addEventListener('change', async () => {
+    const file = restoreWorldsInput.files?.[0];
+    if (!file) return;
+    try {
+      if (!window.confirm('恢复备份会替换此设备上的全部世界目录。是否继续？')) return;
+      const count = getWorldStorage().importCatalogJSON(await file.text());
+      currentWorldId = null;
+      refreshTitleSaveState();
+      showToast(`已恢复 ${count} 个世界存档。`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : '未知存档错误';
+      showToast(`恢复失败：${message}`);
+      console.error('恢复世界目录备份失败。', error);
+    } finally {
+      restoreWorldsInput.value = '';
     }
   });
   element<HTMLButtonElement>('random-seed-button').addEventListener('click', () => { seedInput.value = randomSeed(); });

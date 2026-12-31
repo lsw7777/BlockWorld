@@ -103,7 +103,7 @@ export class PlayerProgress {
     this.health = Math.max(0, Math.min(20, saved.health));
     this.hunger = Math.max(0, Math.min(20, saved.hunger));
     for (const [rawItem, amount] of Object.entries(saved.inventory)) {
-      if (!validItem(rawItem) || !Number.isInteger(amount) || amount < 0 || amount > 64) throw new Error('背包存档包含无效物品数量。');
+      if (!validItem(rawItem) || !Number.isInteger(amount) || amount < 0 || amount > maxStack(rawItem as ItemId)) throw new Error('背包存档包含无效物品数量。');
       if (amount > 0) this.inventory[rawItem] = amount;
     }
     this.hotbar = Array.from({ length: 9 }, (_, index) => {
@@ -115,6 +115,14 @@ export class PlayerProgress {
     for (const [rawItem, amount] of Object.entries(saved.durability)) {
       if (!validItem(rawItem) || !rawItem.startsWith('tool:') || !Number.isInteger(amount) || amount < 0 || amount > durabilityFor(rawItem)) throw new Error('工具耐久存档无效。');
       this.durability[rawItem] = amount;
+    }
+    for (const item of new Set<ItemId>([
+      ...Object.keys(this.inventory) as ItemId[],
+      ...this.hotbar.filter((item): item is ItemId => item !== null),
+    ])) {
+      if (item.startsWith('tool:') && this.durability[item] === undefined) {
+        this.durability[item] = durabilityFor(item);
+      }
     }
   }
 
@@ -225,6 +233,9 @@ export class PlayerProgress {
       const remaining = Math.floor(amount / 2);
       if (remaining === 0) delete this.inventory[item];
       else this.inventory[item] = remaining;
+    }
+    for (const item of Object.keys(this.durability) as ItemId[]) {
+      if (this.count(item) === 0) delete this.durability[item];
     }
     this.hotbar = this.hotbar.map((item) => item && this.count(item) > 0 ? item : null);
   }

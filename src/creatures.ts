@@ -21,6 +21,14 @@ export interface CreatureHit {
   meat: number;
 }
 
+export interface CreatureState {
+  species: AnimalSpecies;
+  x: number;
+  z: number;
+  health: number;
+  tamed: boolean;
+}
+
 interface SpeciesProfile {
   name: string;
   health: number;
@@ -91,10 +99,26 @@ export class Wildlife {
   private refreshClock = 0;
   private readonly scene: THREE.Scene;
   private readonly world: VoxelWorld;
+  private readonly savedStates: Record<string, CreatureState>;
 
-  constructor(scene: THREE.Scene, world: VoxelWorld) {
+  constructor(scene: THREE.Scene, world: VoxelWorld, savedStates: Record<string, CreatureState> = {}) {
     this.scene = scene;
     this.world = world;
+    this.savedStates = savedStates;
+  }
+
+  serializeStates(): Record<string, CreatureState> {
+    const result: Record<string, CreatureState> = {};
+    for (const [id, animal] of this.animals) {
+      result[id] = {
+        species: animal.species,
+        x: animal.group.position.x,
+        z: animal.group.position.z,
+        health: animal.health,
+        tamed: animal.tamed,
+      };
+    }
+    return result;
   }
 
   update(playerPosition: THREE.Vector3, delta: number, time: number, lureWithBerry = false): void {
@@ -174,6 +198,15 @@ export class Wildlife {
       if (y <= 0 || this.world.biomeAt(x, z) === '赤岩沙丘' && this.world.getBlock(x, y, z) === 9) continue;
       const species = animalSpeciesFor(spawn, this.world.biomeAt(x, z));
       const animal = this.createAnimal(spawn, species, y + 1);
+      const saved = this.savedStates[spawn.id];
+      if (saved && saved.species === species
+        && Number.isFinite(saved.x) && Number.isFinite(saved.z)
+        && Number.isFinite(saved.health) && saved.health > 0 && saved.health <= SPECIES[species].health) {
+        animal.health = saved.health;
+        animal.tamed = saved.tamed;
+        animal.group.position.x = saved.x;
+        animal.group.position.z = saved.z;
+      }
       this.animals.set(spawn.id, animal);
       this.scene.add(animal.group);
     }

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
-import { VoxelWorld } from '../src/world.ts';
+import { rareStructureAt, VoxelWorld } from '../src/world.ts';
 
 function createWorld(seed: string, edits?: Record<string, Record<string, number>>): VoxelWorld {
   const materials = Array.from({ length: 18 }, () => new THREE.MeshLambertMaterial());
@@ -90,6 +90,46 @@ test('biome, cave, and ore generation remains deterministic', () => {
     assert.ok(copper > 0);
     assert.ok(caveAir > 0);
     assert.ok(['青岚草原', '赤岩沙丘'].includes(world.biomeAt(8, 8)));
+  } finally {
+    world.dispose();
+  }
+});
+
+test('rare stone-ring structures are deterministic and generate brick and lantern blocks', () => {
+  let seed = 'stone-ring-42';
+  let chunkLocations: Array<[number, number]> = [];
+  for (let candidate = 0; candidate < 1000 && chunkLocations.length === 0; candidate += 1) {
+    seed = `stone-ring-${candidate}`;
+    chunkLocations = [];
+    for (let chunkX = -8; chunkX <= 8; chunkX += 1) {
+      for (let chunkZ = -8; chunkZ <= 8; chunkZ += 1) {
+        const x = chunkX * 16 + 8;
+        const z = chunkZ * 16 + 8;
+        if (rareStructureAt(x, z, seed)) chunkLocations.push([chunkX, chunkZ]);
+      }
+    }
+  }
+  assert.ok(chunkLocations.length > 0);
+  assert.deepEqual(chunkLocations, chunkLocations.filter(([chunkX, chunkZ]) => rareStructureAt(chunkX * 16 + 8, chunkZ * 16 + 8, seed)));
+
+  const [chunkX, chunkZ] = chunkLocations[0];
+  const world = createWorld(seed);
+  world.loadAround(new THREE.Vector3(chunkX * 16 + 8.5, 20, chunkZ * 16 + 8.5));
+  let lantern = 0;
+  let bricks = 0;
+  try {
+    for (let lx = 0; lx < 16; lx += 1) {
+      for (let lz = 0; lz < 16; lz += 1) {
+        const x = chunkX * 16 + lx;
+        const z = chunkZ * 16 + lz;
+        for (let y = 1; y < 48; y += 1) {
+          if (world.getBlock(x, y, z) === 12) lantern += 1;
+          if (world.getBlock(x, y, z) === 7) bricks += 1;
+        }
+      }
+    }
+    assert.equal(lantern, 1);
+    assert.ok(bricks >= 8);
   } finally {
     world.dispose();
   }
